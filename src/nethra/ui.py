@@ -11,7 +11,7 @@ from rich.table import Table
 
 from .authorization import require_authorization
 from .banner import render_banner
-from .console import console, is_linux, is_root
+from .console import console, is_root
 from .learn import LESSONS
 
 
@@ -88,12 +88,12 @@ class NethraApp:
             table.add_column("Tool", style="info")
             table.add_column("Platform", style="muted")
             rows = [
-                ("1", "Network scanner (ARP sweep)", "any OS · root"),
-                ("2", "HTTP packet sniffer", "any OS · root"),
-                ("3", "ARP spoofer (MITM)", "any OS · root"),
-                ("4", "DNS spoofer", "Linux only · root"),
-                ("5", "HTTP code injector", "Linux only · root"),
-                ("6", "File interceptor", "Linux only · root"),
+                ("1", "Network scanner (ARP sweep)", "any OS · root + pcap"),
+                ("2", "HTTP(S) sniffer (proxy)", "any OS"),
+                ("3", "ARP spoofer (MITM)", "any OS · root + pcap"),
+                ("4", "DNS spoofer (rogue resolver)", "any OS · root for :53"),
+                ("5", "HTTP code injector (proxy)", "any OS"),
+                ("6", "File interceptor (proxy)", "any OS"),
             ]
             for r in rows:
                 table.add_row(*r)
@@ -115,9 +115,9 @@ class NethraApp:
                 hosts = scanner.scan(target)
             scanner.print_results(hosts)
         elif sel == "2":
-            from .tools import sniffer
-            iface = Prompt.ask("Interface (e.g. eth0, en0, wlan0)")
-            sniffer.sniff(iface)
+            from .tools import proxy
+            port = int(Prompt.ask("Proxy port", default="8080"))
+            proxy.run_sniffer(port=port)
         elif sel == "3":
             from .tools import arp_spoof
             target = Prompt.ask("Target IP")
@@ -127,17 +127,20 @@ class NethraApp:
             from .tools import dns_spoof
             domain = Prompt.ask("Domain to spoof (e.g. example.com)")
             redirect = Prompt.ask("Redirect to IP")
-            remote = Confirm.ask("Remote (MITM) mode? (No = spoof this host)", default=True)
-            dns_spoof.run(domain, redirect, remote=remote)
+            upstream = Prompt.ask("Upstream resolver for other domains", default="8.8.8.8")
+            port = int(Prompt.ask("DNS port (53 needs admin)", default="53"))
+            dns_spoof.run(domain, redirect, upstream=upstream, port=port)
         elif sel == "5":
-            from .tools import code_injector
+            from .tools import proxy
             code = Prompt.ask("Injection code", default='<script>alert("nethra")</script>')
-            code_injector.run(code)
+            port = int(Prompt.ask("Proxy port", default="8080"))
+            proxy.run_injector(code, port=port)
         elif sel == "6":
-            from .tools import file_interceptor
+            from .tools import proxy
             ftype = Prompt.ask("File type to intercept (e.g. .exe, .pdf)")
             url = Prompt.ask("Replacement file URL")
-            file_interceptor.run(ftype, url)
+            port = int(Prompt.ask("Proxy port", default="8080"))
+            proxy.run_interceptor(ftype, url, port=port)
 
     # -------------------------------------------------------------- redteam
     def redteam_menu(self) -> None:
@@ -251,21 +254,20 @@ class NethraApp:
             mark = "[ok]OK[/ok]" if ok else "[err]no[/err]"
             table.add_row(name, f"{mark} {note}".strip())
 
-        row("Platform Linux (for MITM tools)", is_linux(),
-            "" if is_linux() else "[muted](scanner/sniffer still work; NFQUEUE tools need Linux)[/muted]")
-        row("Running as root", is_root(),
-            "" if is_root() else "[muted](active tools need root)[/muted]")
+        row("Running as root/admin", is_root(),
+            "" if is_root() else "[muted](ARP scan/spoof and DNS :53 need it)[/muted]")
         for mod in ("scapy", "rich"):
             try:
                 __import__(mod)
                 row(f"Python package: {mod}", True)
             except ImportError:
                 row(f"Python package: {mod}", False, "pip install " + mod)
-        try:
-            import netfilterqueue  # noqa: F401
-            row("Python package: NetfilterQueue", True)
-        except ImportError:
-            row("Python package: NetfilterQueue", False, "[muted](Linux MITM tools only)[/muted]")
+        for mod, label in (("mitmproxy", "mitmproxy"), ("dnslib", "dnslib")):
+            try:
+                __import__(mod)
+                row(f"Python package: {label}", True, "[muted](cross-platform MITM)[/muted]")
+            except ImportError:
+                row(f"Python package: {label}", False, 'pip install -e ".[mitm]"')
         client = OllamaClient()
         if client.is_available():
             row("Ollama server", True, f"models: {', '.join(client.list_models()) or 'none pulled'}")
@@ -282,11 +284,11 @@ class NethraApp:
 
     def _platform_notice(self) -> None:
         notes = []
-        if not is_linux():
-            notes.append("You are not on Linux: the DNS spoofer, code injector and file "
-                         "interceptor need Linux (Kali). Scanner, sniffer and ARP spoofer work here.")
+        notes.append("The HTTP(S) sniffer, injector and interceptor run as a proxy on any OS "
+                     "— point the victim's proxy here (install the mitmproxy CA for HTTPS).")
         if not is_root():
-            notes.append("Not running as root: raw sockets will fail. Re-run with sudo.")
+            notes.append("Not running as root/admin: ARP scan/spoof (raw sockets) and binding "
+                         "DNS on :53 will fail. Re-run elevated, or use a high DNS port to test.")
         if notes:
             console.print(Panel("\n".join(f"• {n}" for n in notes),
                                 title="[title] HEADS UP [/title]", border_style="yellow"))

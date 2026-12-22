@@ -33,8 +33,9 @@ def build_parser() -> argparse.ArgumentParser:
     sc = sub.add_parser("scan", help="ARP-scan a network.")
     sc.add_argument("target", help="IP or CIDR, e.g. 192.168.1.0/24")
 
-    sn = sub.add_parser("sniff", help="Sniff HTTP on an interface.")
-    sn.add_argument("interface")
+    sn = sub.add_parser("sniff", help="Sniff HTTP(S) via a cross-platform proxy.")
+    sn.add_argument("--host", default="0.0.0.0")
+    sn.add_argument("--port", type=int, default=8080)
     sn.add_argument("--i-am-authorized", action="store_true")
 
     ar = sub.add_parser("arp", help="ARP spoof (MITM) a target and gateway.")
@@ -42,10 +43,25 @@ def build_parser() -> argparse.ArgumentParser:
     ar.add_argument("gateway")
     ar.add_argument("--i-am-authorized", action="store_true")
 
-    dns = sub.add_parser("dns", help="DNS spoof a domain (Linux).")
+    inj = sub.add_parser("inject", help="Inject HTML into HTTP responses via the proxy.")
+    inj.add_argument("--code", default='<script>alert("nethra")</script>')
+    inj.add_argument("--host", default="0.0.0.0")
+    inj.add_argument("--port", type=int, default=8080)
+    inj.add_argument("--i-am-authorized", action="store_true")
+
+    ic = sub.add_parser("intercept", help="Replace a file-type download via the proxy.")
+    ic.add_argument("file_type", help="e.g. .exe, .pdf")
+    ic.add_argument("replace_url", help="URL to redirect the download to")
+    ic.add_argument("--host", default="0.0.0.0")
+    ic.add_argument("--port", type=int, default=8080)
+    ic.add_argument("--i-am-authorized", action="store_true")
+
+    dns = sub.add_parser("dns", help="Rogue DNS resolver that spoofs a domain (any OS).")
     dns.add_argument("domain")
     dns.add_argument("redirect_ip")
-    dns.add_argument("--local", action="store_true", help="Spoof this host (default: remote/MITM).")
+    dns.add_argument("--upstream", default="8.8.8.8", help="Resolver for non-target queries.")
+    dns.add_argument("--host", default="0.0.0.0")
+    dns.add_argument("--port", type=int, default=53, help="53 needs admin; use a high port to test.")
     dns.add_argument("--i-am-authorized", action="store_true")
 
     rt = sub.add_parser("redteam", help="Run the LLM red-team suite against an Ollama model.")
@@ -98,8 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "sniff":
         if not _needs_auth(args):
             return 2
-        from .tools import sniffer
-        sniffer.sniff(args.interface)
+        from .tools import proxy
+        proxy.run_sniffer(host=args.host, port=args.port)
         return 0
 
     if cmd == "arp":
@@ -109,11 +125,26 @@ def main(argv: list[str] | None = None) -> int:
         arp_spoof.run(args.target, args.gateway)
         return 0
 
+    if cmd == "inject":
+        if not _needs_auth(args):
+            return 2
+        from .tools import proxy
+        proxy.run_injector(args.code, host=args.host, port=args.port)
+        return 0
+
+    if cmd == "intercept":
+        if not _needs_auth(args):
+            return 2
+        from .tools import proxy
+        proxy.run_interceptor(args.file_type, args.replace_url, host=args.host, port=args.port)
+        return 0
+
     if cmd == "dns":
         if not _needs_auth(args):
             return 2
         from .tools import dns_spoof
-        dns_spoof.run(args.domain, args.redirect_ip, remote=not args.local)
+        dns_spoof.run(args.domain, args.redirect_ip, upstream=args.upstream,
+                      host=args.host, port=args.port)
         return 0
 
     if cmd == "redteam":

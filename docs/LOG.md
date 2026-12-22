@@ -6,6 +6,21 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 
 ---
 
+## 2026-12-22 — Cross-platform MITM tools (mitmproxy + dnslib)
+
+- Rebuilt the HTTP sniffer, code injector and file interceptor on **mitmproxy**
+  (`tools/proxy.py`) and the DNS spoofer as a **dnslib** rogue resolver
+  (`tools/dns_spoof.py`). Removed NetfilterQueue, iptables, and `_nfqueue.py`.
+- ARP scanner + ARP spoofer stay on Scapy (cross-platform; need root + pcap).
+- CLI: `sniff` now proxy-based (`--port`); added `inject` and `intercept`; `dns`
+  gained `--upstream/--port`. TUI network menu + system check updated.
+- Packaging: dropped the `[linux]` extra, added `[mitm]` (mitmproxy + dnslib).
+- Tests: 17 → **24 passing** (proxy transforms, injector/replacer addons via
+  mitmproxy fake flows, DNS build_reply). Verified **live on macOS**: injector
+  rewrote a page through the proxy; rogue DNS answered the spoofed domain.
+- See [DECISIONS.md](DECISIONS.md) → D-010. Reason the tools weren't portable
+  before: NetfilterQueue is Linux-only — Scapy never was the blocker.
+
 ## 2026-12-22 — Trim: removed the AI tutor
 
 - Deleted `ai/tutor.py`, the main-menu "AI tutor" option, and the "ask the tutor

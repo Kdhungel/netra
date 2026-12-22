@@ -66,6 +66,20 @@ me doesn't re-litigate it. Format: **Decision → Why → Status.**
   a fixed judge keeps the leaderboard scores meaningful.
 - **Status:** Settled (2026-12-22).
 
+### D-010 · Cross-platform MITM: mitmproxy + dnslib, not NetfilterQueue
+- **Decision:** Rebuild the HTTP sniffer, code injector and file interceptor on
+  **mitmproxy**, and the DNS spoofer as a **dnslib** rogue resolver. Remove
+  NetfilterQueue/iptables. Keep the ARP scanner and ARP spoofer on **Scapy**.
+- **Why:** NetfilterQueue is Linux-only and was the real portability blocker
+  (Scapy itself is cross-platform). mitmproxy is pure-Python, runs on Win/mac/
+  Linux, is battle-tested, and also handles HTTPS — a strict upgrade. Raw L2
+  tools (ARP) can't be made privilege-free on any OS, so they stay on Scapy with
+  the root + pcap-driver requirement documented honestly.
+- **Trade-off:** The MITM model changes from inline kernel rewriting to "victim
+  points at Nethra's proxy" (and trusts its CA for HTTPS). In exchange the tools
+  work everywhere and are demoable without a Linux VM. Verified live on macOS.
+- **Status:** Settled (2026-12-22).
+
 ### D-009 · Dropped the AI tutor
 - **Decision:** Removed the offline AI tutor (`ai/tutor.py`) and its menu entry.
 - **Why:** It overlapped heavily with the static Learn mode and wasn't what makes
