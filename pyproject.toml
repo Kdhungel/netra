@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "nethra"
 version = "1.0.0"
-description = "Nethra — a learn-by-doing offensive security toolkit: classic network attacks plus an LLM/AI red-teaming module, with a Rich TUI and an offline (Ollama) AI tutor."
+description = "Nethra — a learn-by-doing offensive security toolkit: classic network attacks plus an LLM/AI red-teaming module (with an LLM-as-judge and multi-model benchmark), driven from a Rich TUI."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
@@ -27,7 +27,7 @@ dependencies = [
 [project.optional-dependencies]
 # Attack modules that rewrite traffic need NetfilterQueue (Linux only).
 linux = ["NetfilterQueue>=1.1.0"]
-# AI red-team + offline tutor. Talks to a local Ollama server over HTTP
+# AI red-team + judge. Talks to a local Ollama server over HTTP
 # (no API keys, no cloud, no token cost). `requests` is the only extra dep.
 ai = ["requests>=2.28.0"]
 dev = ["pytest>=7.0"]

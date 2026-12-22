@@ -31,8 +31,6 @@ class NethraApp:
             elif choice == "3":
                 self.redteam_menu()
             elif choice == "4":
-                self.tutor_menu()
-            elif choice == "5":
                 self.system_check()
             elif choice in ("0", "q"):
                 console.print("[muted]Stay ethical. Bye.[/muted]")
@@ -45,11 +43,10 @@ class NethraApp:
         table.add_row("1", "Learn mode — refresh the concepts")
         table.add_row("2", "Network tools — recon & MITM [red](authorized use)[/red]")
         table.add_row("3", "AI red-team — test an LLM (OWASP LLM Top 10)")
-        table.add_row("4", "AI tutor — ask a security question")
-        table.add_row("5", "System check — deps, platform, Ollama")
+        table.add_row("4", "System check — deps, platform, Ollama")
         table.add_row("0", "Quit")
         console.print(Panel(table, title="[title] MAIN MENU [/title]", border_style="magenta"))
-        return Prompt.ask("Select", choices=["1", "2", "3", "4", "5", "0", "q"], default="1")
+        return Prompt.ask("Select", choices=["1", "2", "3", "4", "0", "q"], default="1")
 
     # ---------------------------------------------------------------- learn
     def learn_menu(self) -> None:
@@ -79,19 +76,6 @@ class NethraApp:
         )
         console.print(Panel(Markdown(body), title=f"[title] {lesson.title} [/title]",
                             border_style="cyan", padding=(1, 2)))
-        if Confirm.ask("Ask the AI tutor to go deeper on this?", default=False):
-            self._tutor_explain(lesson)
-
-    def _tutor_explain(self, lesson) -> None:
-        from .ai import tutor
-        from .ai.ollama_client import OllamaError
-
-        try:
-            with console.status("[info]Thinking (local Ollama)...[/info]"):
-                answer = tutor.explain_lesson(lesson)
-            console.print(Panel(Markdown(answer), title="[title] AI Tutor [/title]", border_style="green"))
-        except OllamaError as exc:
-            console.print(f"[warn]{exc}[/warn]")
 
     # -------------------------------------------------------------- network
     def network_menu(self) -> None:
@@ -254,28 +238,6 @@ class NethraApp:
             path = Path(Prompt.ask("File path", default="nethra-redteam-report.md"))
             path.write_text(redteam.to_markdown(report))
             console.print(f"[ok]Saved to {path.resolve()}[/ok]")
-
-    # ---------------------------------------------------------------- tutor
-    def tutor_menu(self) -> None:
-        from .ai import tutor
-        from .ai.ollama_client import OllamaClient, OllamaError
-
-        client = OllamaClient()
-        if not client.is_available():
-            console.print("[warn]Ollama not reachable — start it to use the tutor. "
-                          "(https://ollama.com, then `ollama serve`)[/warn]")
-            return
-        console.print("[info]Ask a security question. Empty line to go back.[/info]")
-        while True:
-            q = Prompt.ask("[accent]you[/accent]", default="")
-            if not q.strip():
-                return
-            try:
-                with console.status("[info]Thinking...[/info]"):
-                    answer = tutor.ask(q, client=client)
-                console.print(Panel(Markdown(answer), border_style="green"))
-            except OllamaError as exc:
-                console.print(f"[warn]{exc}[/warn]")
 
     # ---------------------------------------------------------- system check
     def system_check(self) -> None:

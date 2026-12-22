@@ -1,7 +1,7 @@
 """Lesson content for Learn mode.
 
 Each lesson maps to one tool and follows the same shape so the UI can render
-them uniformly and the AI tutor can offer a deeper dive. Written to refresh the
+them uniformly. Written to refresh the
 reader on *why* each technique works, how it is detected, and how it is
 defended against — the parts that matter in real engagements and interviews.
 """

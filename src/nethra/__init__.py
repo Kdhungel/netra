@@ -2,7 +2,7 @@
 
 A Rich terminal UI over a set of classic network-security techniques
 (scanning, sniffing, ARP/DNS spoofing, HTTP injection), paired with a
-built-in "Learn" mode and an optional AI security tutor.
+built-in "Learn" mode.
 
 Built for lab use and education only. See the authorized-use notice in
 ``nethra.authorization`` and the project README.

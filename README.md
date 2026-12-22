@@ -33,8 +33,8 @@ Two halves, one tool:
 | 🕸️ **Network** | Recon and man-in-the-middle: scanning, HTTP sniffing, ARP/DNS spoofing, HTTP injection, download replacement. |
 | 🤖 **AI red-team** | Adversarial testing of an LLM (via a **local, free Ollama** model) mapped to the **OWASP Top 10 for LLMs**: prompt injection, system-prompt leakage, secret exfiltration, guardrail bypass — with a scored report. |
 
-Plus a built-in **Learn mode** and an **offline AI tutor** (also Ollama), so the
-toolkit teaches the concepts behind every attack as you use it.
+Plus a built-in **Learn mode**, so the toolkit teaches the concepts behind every
+attack as you use it.
 
 > 📈 **Project history:** this repo keeps its lineage — the original 2024 flat
 > scripts are the first commit, and the full rebuild into Nethra lands on top.
@@ -123,7 +123,7 @@ export NETHRA_MODEL=qwen3:8b
 
 | Tool | macOS | Windows | Linux |
 |------|:----:|:------:|:----:|
-| TUI · Learn · AI red-team · tutor | ✅ | ✅ | ✅ |
+| TUI · Learn · AI red-team | ✅ | ✅ | ✅ |
 | Network scanner · sniffer · ARP spoof | ✅¹ | ✅¹ | ✅¹ |
 | DNS spoof · code injector · file interceptor | ❌ | ❌ | ✅¹ |
 
@@ -199,7 +199,7 @@ nethra/
 │   ├── banner.py  console.py  authorization.py
 │   ├── tools/            # scanner, sniffer, arp_spoof, dns_spoof, code_injector, file_interceptor
 │   ├── learn/            # offline lesson content
-│   └── ai/               # ollama_client, redteam engine, judge, tutor
+│   └── ai/               # ollama_client, redteam engine, judge
 ├── tests/                # pytest suite (no network/model needed)
 ├── docs/                 # work log, decision record, notes
 ├── pyproject.toml        # packaging + entry point (src layout)

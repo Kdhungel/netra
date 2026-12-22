@@ -6,6 +6,13 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 
 ---
 
+## 2026-12-22 — Trim: removed the AI tutor
+
+- Deleted `ai/tutor.py`, the main-menu "AI tutor" option, and the "ask the tutor
+  to go deeper" hook in Learn mode. See [DECISIONS.md](DECISIONS.md) → D-009.
+- Reason: overlapped with Learn mode; the red-team engine is the real AI value.
+- Updated README, docstrings, packaging description, and docs. Tests still pass.
+
 ## 2026-12-22 — Multi-model benchmark + code walkthrough
 
 - Added `run_benchmark` / `benchmark_to_markdown` to the engine and a

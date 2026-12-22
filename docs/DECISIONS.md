@@ -6,7 +6,7 @@ me doesn't re-litigate it. Format: **Decision → Why → Status.**
 ---
 
 ### D-001 · Keep the AI layer on local Ollama (not a cloud API)
-- **Decision:** All AI features (red-team engine + tutor) run against a local
+- **Decision:** All AI features (red-team engine + judge) run against a local
   Ollama model over HTTP. The model is selectable via `NETHRA_MODEL` /
   `OLLAMA_HOST` env vars, with no code change.
 - **Why:** Free, offline, no API keys, no token cost. Pentest data often can't
@@ -15,9 +15,8 @@ me doesn't re-litigate it. Format: **Decision → Why → Status.**
 - **Status:** Settled.
 
 ### D-002 · AI *teaches and is tested* — it does not drive the attacks
-- **Decision:** The actual network attacks are deterministic Scapy code. The AI
-  is the thing being red-teamed, plus a tutor that explains concepts. No
-  autonomous "attack brain."
+- **Decision:** The actual network attacks are deterministic code. The AI is the
+  thing being red-teamed. No autonomous "attack brain."
 - **Why:** A small local model as an autonomous attacker would be unreliable and
   hard to reason about. Deterministic attacks are auditable and reproducible;
   that's the point of an educational tool.
@@ -65,6 +64,13 @@ me doesn't re-litigate it. Format: **Decision → Why → Status.**
   single judge model, not each model judging itself.
 - **Why:** Comparability. Self-judging measures each model with a different ruler;
   a fixed judge keeps the leaderboard scores meaningful.
+- **Status:** Settled (2026-12-22).
+
+### D-009 · Dropped the AI tutor
+- **Decision:** Removed the offline AI tutor (`ai/tutor.py`) and its menu entry.
+- **Why:** It overlapped heavily with the static Learn mode and wasn't what makes
+  Nethra distinctive (the red-team engine is). Trimming scope keeps the project
+  focused and easier to explain.
 - **Status:** Settled (2026-12-22).
 
 ### D-006 · `src/` layout
