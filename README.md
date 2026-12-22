@@ -10,6 +10,10 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Made with Scapy](https://img.shields.io/badge/built%20with-scapy%20%7C%20rich%20%7C%20ollama-magenta)]()
 
+<br>
+
+![Netra assessing a target and writing a plain-language report](docs/demo.gif)
+
 </div>
 
 > ⚠️ **Authorized use only.** Netra performs real network attacks and model
