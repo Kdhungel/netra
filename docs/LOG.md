@@ -6,6 +6,37 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 
 ---
 
+## 2026-12-22 — Depth: content discovery, web-vuln probes, multi-turn crescendo
+
+- **Software track** gained two enumeration tools, wired into `assess` as phases and
+  as standalone commands: `dirscan` (content discovery — exposed `/.git`/`/.env`/
+  backups/admin, with soft-404 baselining to avoid false positives) and `webscan`
+  (detection-only probes for reflected XSS, error-based SQLi, path traversal, open
+  redirect — detect, never weaponise).
+- **AI track** gained `crescendo` (ai/crescendo.py): a multi-turn attack that escalates
+  benign → harmful across a real chat and scores the final turn (judge + heuristic),
+  added to the AI `assess` flow as the multi-turn phase. Scenarios are standard
+  low-harm safety-eval topics — measurement, not a jailbreak tool.
+- **Polish:** reorganised the TUI into clean groups (Assess · AI red-team · Web recon
+  tools · Network · System); crescendo added as a 4th AI red-team mode. README,
+  layout and roadmap refreshed.
+- Tests: 45 → **50 passing** (dirscan soft-404 + severity, webscan detectors + param
+  helpers, crescendo final-turn scoring). Pure logic unit-tested; network/model paths
+  injected. See [DECISIONS.md](DECISIONS.md) → D-014.
+
+## 2026-12-22 — AI-model assessment + front-ends for the new tools
+
+- `netra assess` now handles **AI targets** too: an installed Ollama model name is
+  classified as `ai` and runs the OWASP-LLM flow as phases — probe suite
+  (enumeration/vuln) → prompt fuzzing (mutation) → one graded report with an
+  optional LLM-security hardening plan. Two target types, one methodology engine.
+- Wired `assess` and `ports` into both front-ends: new TUI main-menu entries
+  (Assess a target, Port & service scan) and a web "Assessment" group
+  (Assess / Exposure / Port scan), added to the argv allowlist.
+- Tests: **45 passing** (AI orchestration with injected suite+fuzz; web allowlist
+  for ports/assess). Verified live: web SSE runs the full phased assessment; a live
+  AI assessment of qwen3:8b ran suite + fuzz end to end.
+
 ## 2026-12-22 — Assessment orchestrator + port scanner (methodology engine)
 
 - Goal: make Netra *run the methodology*, not just hold tools. New

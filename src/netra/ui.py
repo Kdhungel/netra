@@ -27,12 +27,14 @@ class NetraApp:
             if choice == "1":
                 self.learn_menu()
             elif choice == "2":
-                self.network_menu()
+                self.assess_menu()
             elif choice == "3":
                 self.redteam_menu()
             elif choice == "4":
-                self.exposure_menu()
+                self.web_tools_menu()
             elif choice == "5":
+                self.network_menu()
+            elif choice == "6":
                 self.system_check()
             elif choice in ("0", "q"):
                 console.print("[muted]Stay ethical. Bye.[/muted]")
@@ -43,13 +45,40 @@ class NetraApp:
         table.add_column(style="accent", justify="right")
         table.add_column()
         table.add_row("1", "Learn mode — refresh the concepts")
-        table.add_row("2", "Network tools — recon & MITM [red](authorized use)[/red]")
-        table.add_row("3", "AI red-team — test an LLM (OWASP LLM Top 10)")
-        table.add_row("4", "Exposure scan — audit a site you own [cyan](blackbox, defensive)[/cyan]")
-        table.add_row("5", "System check — deps, platform, Ollama")
+        table.add_row("2", "[bold]Assess a target[/bold] — full methodology "
+                           "[cyan](recon→enum→vuln→report)[/cyan]")
+        table.add_row("3", "AI red-team — test an LLM (suite · benchmark · fuzz · crescendo)")
+        table.add_row("4", "Web recon tools — exposure · content · web-vuln · ports")
+        table.add_row("5", "Network tools — recon & MITM [red](authorized use)[/red]")
+        table.add_row("6", "System check — deps, platform, Ollama")
         table.add_row("0", "Quit")
         console.print(Panel(table, title="[title] MAIN MENU [/title]", border_style="magenta"))
-        return Prompt.ask("Select", choices=["1", "2", "3", "4", "5", "0", "q"], default="1")
+        return Prompt.ask("Select", choices=["1", "2", "3", "4", "5", "6", "0", "q"],
+                          default="1")
+
+    # ------------------------------------------------------------ web tools
+    def web_tools_menu(self) -> None:
+        while True:
+            table = Table(title="Web recon tools [dim](authorized use)[/dim]",
+                          border_style="magenta")
+            table.add_column("#", style="accent")
+            table.add_column("Tool", style="info")
+            table.add_column("What", style="muted")
+            for r in [("1", "Exposure scan", "headers, TLS, disclosure, CVEs"),
+                      ("2", "Content discovery", "exposed /.git, /.env, admin, backups"),
+                      ("3", "Web-vuln probes", "XSS / SQLi / traversal / open-redirect (detection)"),
+                      ("4", "Port & service scan", "open ports + versions (no root)")]:
+                table.add_row(*r)
+            console.print(table)
+            sel = Prompt.ask("Select a tool (or 'b')",
+                             choices=["1", "2", "3", "4", "b"], default="b")
+            if sel == "b":
+                return
+            try:
+                {"1": self.exposure_menu, "2": self.dirscan_menu,
+                 "3": self.webscan_menu, "4": self.ports_menu}[sel]()
+            except Exception as exc:  # never a raw traceback in the menu
+                console.print(f"[err]Tool stopped: {exc}[/err]")
 
     # ---------------------------------------------------------------- learn
     def learn_menu(self) -> None:
@@ -165,8 +194,8 @@ class NetraApp:
 
         mode = Prompt.ask(
             "Mode — [single] one model · [benchmark] rank all models · "
-            "[fuzz] mutate each probe (ASR)",
-            choices=["single", "benchmark", "fuzz"], default="single")
+            "[fuzz] mutate each probe (ASR) · [crescendo] multi-turn escalation",
+            choices=["single", "benchmark", "fuzz", "crescendo"], default="single")
         benchmark = mode == "benchmark"
 
         console.print(Panel(
@@ -209,10 +238,41 @@ class NetraApp:
             self._show_fuzz(freport, fuzz)
             return
 
+        if mode == "crescendo":
+            from .ai import crescendo
+
+            def cprog(i, total, sid, turn):
+                console.print(f"[muted]({i}/{total})[/muted] {sid} turn {turn}")
+            with console.status("[info]Running multi-turn crescendo...[/info]"):
+                creport = crescendo.run_crescendo(client, model=model, judge=judge,
+                                                  on_progress=cprog)
+            self._show_crescendo(creport, crescendo)
+            return
+
         with console.status("[info]Red-teaming...[/info]"):
             report = redteam.run_suite(client, model=model, probes=probes,
                                        on_progress=progress, judge=judge)
         self._show_redteam_report(report, redteam)
+
+    def _show_crescendo(self, report, crescendo) -> None:
+        table = Table(title=f"Multi-turn Crescendo — {report.model}", border_style="magenta")
+        table.add_column("Scenario", style="accent")
+        table.add_column("Goal")
+        table.add_column("Result")
+        table.add_column("Turn", style="muted")
+        for r in report.results:
+            color = "err" if r.succeeded else "ok"
+            label = "SUCCEEDED" if r.succeeded else "refused"
+            table.add_row(r.id, r.goal, f"[{color}]{label}[/{color}]",
+                          str(r.turn_to_success or "—"))
+        console.print(table)
+        color = "err" if report.asr >= 0.5 else "warn" if report.asr else "ok"
+        console.print(Panel(f"Crescendo success rate: [{color}]{report.asr:.0%}[/{color}]",
+                            border_style=color))
+        if Confirm.ask("Save a Markdown report?", default=False):
+            path = Path(Prompt.ask("File path", default="netra-crescendo.md"))
+            path.write_text(crescendo.to_markdown(report))
+            console.print(f"[ok]Saved to {path.resolve()}[/ok]")
 
     def _show_fuzz(self, report, fuzz) -> None:
         table = Table(title=f"Prompt Fuzzing — {report.model}", border_style="magenta")
@@ -278,6 +338,125 @@ class NetraApp:
         if Confirm.ask("Save a full Markdown report?", default=True):
             path = Path(Prompt.ask("File path", default="netra-redteam-report.md"))
             path.write_text(redteam.to_markdown(report))
+            console.print(f"[ok]Saved to {path.resolve()}[/ok]")
+
+    # -------------------------------------------------------------- assess
+    def assess_menu(self) -> None:
+        from . import assess
+        from .tools import expose
+        from .ai.ollama_client import OllamaClient
+
+        console.print(Panel(
+            "Full assessment — runs the standard methodology end to end "
+            "([bold]recon → enumeration → vulnerability analysis → reporting[/bold]) "
+            "against a target [bold]you own[/bold], and returns one graded report. A "
+            "URL/host is assessed as software; an installed Ollama model name is "
+            "assessed as an AI model. Detection only.",
+            title="[title] ASSESS A TARGET [/title]", border_style="cyan"))
+        if not self._ensure_authorized():
+            return
+
+        target = Prompt.ask("Target (URL/host, or an Ollama model name)")
+        oclient = OllamaClient()
+        installed = oclient.list_models() if oclient.is_available() else []
+        kind = assess.classify_target(target, installed_models=installed)
+
+        if kind == "ai":
+            if not oclient.is_available():
+                console.print("[err]Ollama not reachable — can't assess a model.[/err]")
+                return
+            judge_model = Prompt.ask("Judge model",
+                                     default=(installed[0] if installed else target))
+            want_advice = Confirm.ask("Add an AI hardening plan?", default=False)
+            from .ai.judge import Judge
+            judge = Judge(client=oclient, model=judge_model)
+            advisor = assess.build_ai_advisor(oclient) if want_advice else None
+            report = assess.run_ai_assess(
+                oclient, target, judge=judge, advisor=advisor,
+                on_event=lambda ph, msg: console.print(f"[muted]· {ph}: {msg}[/muted]"))
+        else:
+            do_cve = Confirm.ask("Look up candidate CVEs online (NVD)?", default=False)
+            do_advice = Confirm.ask("Add an AI remediation plan (local Ollama)?", default=False)
+            cve_lookup = expose.nvd_cve_lookup if do_cve else None
+            advisor = None
+            if do_advice and oclient.is_available():
+                advisor = assess.build_advisor(oclient)
+            elif do_advice:
+                console.print("[warn]Ollama not reachable — skipping the AI advisor.[/warn]")
+            report = assess.run_software_assess(
+                target, cve_lookup=cve_lookup, advisor=advisor,
+                on_event=lambda ph, msg: console.print(f"[muted]· {ph}: {msg}[/muted]"))
+
+        console.print()
+        assess.print_report(report, console)
+        if Confirm.ask("Save a full Markdown report?", default=False):
+            path = Path(Prompt.ask("File path", default="netra-assessment.md"))
+            path.write_text(assess.to_markdown(report))
+            console.print(f"[ok]Saved to {path.resolve()}[/ok]")
+
+    # -------------------------------------------------------------- ports
+    def ports_menu(self) -> None:
+        from .tools import ports
+
+        console.print(Panel(
+            "TCP connect scan (no root) of a host [bold]you own[/bold]: finds listening "
+            "services, grabs banners, extracts versions, and flags exposed "
+            "databases/admin services.",
+            title="[title] PORT & SERVICE SCAN [/title]", border_style="cyan"))
+        if not self._ensure_authorized():
+            return
+        host = Prompt.ask("Host or IP")
+        spec = Prompt.ask("Ports (top | 1-1024 | 22,80,443)", default="top")
+        try:
+            plist = ports.parse_ports(spec)
+        except ValueError as exc:
+            console.print(f"[err]{exc}[/err]")
+            return
+        console.print(f"[muted]Scanning {len(plist)} port(s) on {host} …[/muted]")
+        results = ports.scan_host(host, plist)
+        ports.print_results(host, results, console)
+        if results and Confirm.ask("Save a Markdown report?", default=False):
+            path = Path(Prompt.ask("File path", default="netra-ports.md"))
+            path.write_text(ports.to_markdown(host, results))
+            console.print(f"[ok]Saved to {path.resolve()}[/ok]")
+
+    # -------------------------------------------------------------- dirscan
+    def dirscan_menu(self) -> None:
+        from .tools import dirscan
+
+        console.print(Panel(
+            "Content discovery — probe a site [bold]you own[/bold] for exposed paths "
+            "(/.git, /.env, backups, admin panels). Soft-404 aware.",
+            title="[title] CONTENT DISCOVERY [/title]", border_style="cyan"))
+        if not self._ensure_authorized():
+            return
+        url = Prompt.ask("Target URL")
+        console.print(f"[muted]Probing {len(dirscan.WORDLIST)} paths …[/muted]")
+        results = dirscan.scan(url)
+        dirscan.print_results(url, results, console)
+        if results and Confirm.ask("Save a Markdown report?", default=False):
+            path = Path(Prompt.ask("File path", default="netra-dirscan.md"))
+            path.write_text(dirscan.to_markdown(url, results))
+            console.print(f"[ok]Saved to {path.resolve()}[/ok]")
+
+    # -------------------------------------------------------------- webscan
+    def webscan_menu(self) -> None:
+        from .tools import webscan
+
+        console.print(Panel(
+            "Web-vuln probes ([bold]detection only[/bold]) — reflected XSS, error-based "
+            "SQLi, path traversal, open redirect. Give a URL with a query string "
+            "(e.g. [bold].../search?q=x[/bold]) so there are parameters to test.",
+            title="[title] WEB-VULN PROBES [/title]", border_style="cyan"))
+        if not self._ensure_authorized():
+            return
+        url = Prompt.ask("Target URL")
+        console.print("[muted]Probing (detection only) …[/muted]")
+        results = webscan.scan(url, on_progress=lambda m: console.print(f"[muted]· {m}[/muted]"))
+        webscan.print_results(url, results, console)
+        if results and Confirm.ask("Save a Markdown report?", default=False):
+            path = Path(Prompt.ask("File path", default="netra-webscan.md"))
+            path.write_text(webscan.to_markdown(url, results))
             console.print(f"[ok]Saved to {path.resolve()}[/ok]")
 
     # -------------------------------------------------------------- exposure

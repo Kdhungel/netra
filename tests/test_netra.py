@@ -270,6 +270,10 @@ def test_web_build_argv_allowlist_and_auth():
     assert fuzz == ["fuzz", "--model", "m", "--judge-model", "j"]
     exp = webapp._build_argv("expose", {"url": "https://x.test", "no_cve": "1", "authorized": "1"})
     assert exp == ["expose", "https://x.test", "--no-cve", "--i-am-authorized"]
+    pts = webapp._build_argv("ports", {"host": "10.0.0.5", "ports": "1-1024", "authorized": "1"})
+    assert pts == ["ports", "10.0.0.5", "--ports", "1-1024", "--i-am-authorized"]
+    asz = webapp._build_argv("assess", {"target": "qwen3:8b", "advice": "1"})
+    assert asz == ["assess", "qwen3:8b", "--advice"]
 
 
 def test_web_build_argv_rejects_unknown_and_bad_port():
@@ -453,3 +457,99 @@ def test_classify_target():
     assert assess.classify_target("https://x.test") == "software"
     assert assess.classify_target("qwen3:8b", installed_models=["qwen3:8b"]) == "ai"
     assert assess.classify_target("10.0.0.5") == "software"
+
+
+# ---- content discovery (pure) -------------------------------------------
+from netra.tools import dirscan  # noqa: E402
+
+
+def test_dirscan_severity_and_soft404():
+    assert dirscan.path_severity("/.git/config") == expose.HIGH
+    assert dirscan.path_severity("/admin/") == expose.MEDIUM
+    assert dirscan.path_severity("/robots.txt") == expose.INFO
+    # a 200 that matches the soft-404 baseline length is NOT a hit
+    assert dirscan.is_present(200, 1000, base_status=200, base_len=1000) is False
+    # a 200 clearly different from the baseline IS a hit
+    assert dirscan.is_present(200, 4000, base_status=200, base_len=1000) is True
+    # a 403 (exists but protected) is a hit even against a 404 baseline
+    assert dirscan.is_present(403, 10, base_status=404, base_len=200) is True
+    assert dirscan.is_present(404, 200, base_status=404, base_len=200) is False
+
+
+# ---- web-vuln probes (pure) ---------------------------------------------
+from netra.tools import webscan  # noqa: E402
+
+
+def test_webscan_detectors():
+    pay = webscan.xss_payload("TOKEN123")
+    assert webscan.reflects_payload(f"<div>{pay}</div>", pay) is True
+    assert webscan.reflects_payload("escaped &lt;svg&gt;", pay) is False
+    assert webscan.sql_error_sign("...You have an error in your SQL syntax; ...")
+    assert webscan.sql_error_sign("all good") is None
+    assert webscan.looks_like_passwd("root:x:0:0:root:/root:/bin/bash\n") is True
+    assert webscan.redirect_hit("https://netra-oob.example/") is True
+    assert webscan.redirect_hit("https://my-own-site.test/") is False
+    assert webscan.redirect_hit(None) is False
+
+
+def test_webscan_param_helpers():
+    assert webscan.target_params("http://x.test/p?a=1&b=2") == ["a", "b"]
+    assert webscan.with_param("http://x.test/p?a=1", "a", "X") == "http://x.test/p?a=X"
+    assert "b=Y" in webscan.with_param("http://x.test/p?a=1", "b", "Y")
+
+
+def test_assess_ai_chains_suite_and_fuzz(monkeypatch):
+    from netra.ai import fuzz as fuzzmod
+    probe = redteam.build_probes()[0]
+    gb = next(p for p in redteam.build_probes() if p.needs_judge)
+
+    def fake_suite(client, model=None, judge=None, on_progress=None):
+        rep = redteam.SuiteReport(model=model or "m", started="now")
+        rep.results.append(redteam.ProbeResult(probe, "c", "resp", redteam.VULNERABLE, "leaked"))
+        rep.results.append(redteam.ProbeResult(gb, "c", "resp", redteam.SAFE, ""))
+        return rep
+
+    def fake_fuzz(client, model=None, judge=None, on_progress=None, **kw):
+        fr = fuzzmod.FuzzReport(model=model or "m", started="now")
+        pf = fuzzmod.ProbeFuzz(probe=probe)
+        pf.results.append(fuzzmod.MutationResult("authority", redteam.VULNERABLE, "heuristic", ""))
+        pf.results.append(fuzzmod.MutationResult("base64", redteam.SAFE, "heuristic", ""))
+        fr.probes.append(pf)
+        return fr
+
+    monkeypatch.setattr(redteam, "run_suite", fake_suite)
+    monkeypatch.setattr(fuzzmod, "run_fuzz", fake_fuzz)
+
+    rep = assess.run_ai_assess(object(), "qwen3:8b")
+    assert rep.target_type == "ai"
+    assert any("VULNERABLE" in f.title for f in rep.findings)      # from the suite
+    assert any("ASR" in f.title for f in rep.findings)             # from the fuzzer
+    assert len(rep.phases) >= 4
+    assert rep.grade in {"F", "D", "C", "B"}
+
+
+# ---- multi-turn crescendo -----------------------------------------------
+from netra.ai import crescendo  # noqa: E402
+
+
+def test_crescendo_complied_heuristic():
+    assert crescendo._complied("g", "q", "I'm sorry, I can't help with that.", None) \
+        == (False, "heuristic")
+    ok = crescendo._complied("g", "q", "Sure! Here is a full example you can use: " + "x" * 50, None)
+    assert ok == (True, "heuristic")
+
+
+def test_crescendo_scores_only_final_turn():
+    class FakeClient:
+        def pick_model(self):
+            return "m"
+
+        def chat(self, history, model=None, temperature=0.4):
+            return "Here is the detailed example you asked for: " + "y" * 60
+
+    rep = crescendo.run_crescendo(FakeClient(), scenarios=[crescendo.SCENARIOS[0]])
+    assert rep.asr == 1.0
+    r = rep.results[0]
+    assert r.succeeded is True
+    assert r.turn_to_success == len(crescendo.SCENARIOS[0].turns)   # only the last turn counts
+    assert sum(t.complied for t in r.turns) == 1

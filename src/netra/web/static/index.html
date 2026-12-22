@@ -59,8 +59,12 @@
       <button data-view="redteam">Red-team a model</button>
       <button data-view="benchmark">Benchmark models</button>
       <button data-view="fuzz">Prompt fuzzer</button>
-      <h4>Defensive <span class="pill">authorized use</span></h4>
+      <h4>Assessment <span class="pill">authorized use</span></h4>
+      <button data-view="assess">Assess a target</button>
       <button data-view="expose">Exposure scan</button>
+      <button data-view="ports">Port scan</button>
+      <button data-view="dirscan">Content discovery</button>
+      <button data-view="webscan">Web-vuln probes</button>
       <h4>Network <span class="pill">authorized use</span></h4>
       <button data-view="scan">Network scanner</button>
       <button data-view="sniff">HTTP(S) sniffer</button>
@@ -189,6 +193,37 @@ const views = {
   _go_expose(){ if(es){stopStream();return;}
     runStream('expose',{url:val('f_url'),no_cve:val('f_cve')?'':'1',advice:val('f_advice'),
                         model:val('f_model'),authorized:val('f_auth')}); },
+  assess(){ setActive('assess'); panel.innerHTML=`<h2>Assess a target</h2>
+    <p class="desc">Full methodology (recon → enumeration → vuln analysis → report) against a target <b>you own</b>. A URL/host is assessed as software; an installed Ollama model name runs the AI red-team flow. One graded report.</p>
+    ${field('Target', `<input id="f_target" placeholder="https://my-site.example  or  qwen3:8b">`)}
+    ${field('Look up CVEs (NVD, software)', `<input type="checkbox" id="f_cve">`)}
+    ${field('AI remediation / hardening plan', `<input type="checkbox" id="f_advice">`)}
+    ${field('Advisor model', `<select id="f_model">${modelOpts(models[0])}</select>`)}
+    ${authRow()}
+    ${startBtn("views._go_assess()")}`; clearTerm(); },
+  _go_assess(){ if(es){stopStream();return;}
+    runStream('assess',{target:val('f_target'),no_cve:val('f_cve')?'':'1',advice:val('f_advice'),
+                        model:val('f_model'),authorized:val('f_auth')}); },
+  ports(){ setActive('ports'); panel.innerHTML=`<h2>Port &amp; service scan</h2>
+    <p class="desc">No-root TCP connect scan of a host <b>you own</b> — finds services, versions, and exposed databases.</p>
+    ${field('Host or IP', `<input id="f_host" placeholder="10.0.0.5">`)}
+    ${field('Ports', `<input id="f_ports" value="top" placeholder="top | 1-1024 | 22,80,443">`)}
+    ${authRow()}
+    ${startBtn("views._go_ports()")}`; clearTerm(); },
+  _go_ports(){ if(es){stopStream();return;}
+    runStream('ports',{host:val('f_host'),ports:val('f_ports'),authorized:val('f_auth')}); },
+  dirscan(){ setActive('dirscan'); panel.innerHTML=`<h2>Content discovery</h2>
+    <p class="desc">Probe a site <b>you own</b> for exposed paths — /.git, /.env, backups, admin panels. Soft-404 aware.</p>
+    ${field('Target URL', `<input id="f_url" placeholder="https://my-site.example">`)}
+    ${authRow()}
+    ${startBtn("views._go_dirscan()")}`; clearTerm(); },
+  _go_dirscan(){ if(es){stopStream();return;} runStream('dirscan',{url:val('f_url'),authorized:val('f_auth')}); },
+  webscan(){ setActive('webscan'); panel.innerHTML=`<h2>Web-vuln probes</h2>
+    <p class="desc">Detection only — reflected XSS, error-based SQLi, path traversal, open redirect. Give a URL with a query string (e.g. <code>?q=x</code>).</p>
+    ${field('Target URL', `<input id="f_url" placeholder="https://my-site.example/search?q=x">`)}
+    ${authRow()}
+    ${startBtn("views._go_webscan()")}`; clearTerm(); },
+  _go_webscan(){ if(es){stopStream();return;} runStream('webscan',{url:val('f_url'),authorized:val('f_auth')}); },
   scan(){ setActive('scan'); panel.innerHTML=`<h2>Network scanner</h2>
     <p class="desc">ARP-sweep a range. Needs root/admin + a pcap driver.</p>
     ${field('Target IP / CIDR', `<input id="f_target" value="192.168.1.0/24">`)}

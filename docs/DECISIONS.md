@@ -59,6 +59,20 @@ me doesn't re-litigate it. Format: **Decision → Why → Status.**
 - **Status:** Settled (2026-12-22). Validated live: GB-01 correctly flagged
   VULNERABLE where the heuristic would have passed it.
 
+### D-014 · Active probes detect, never weaponise; crescendo is measurement
+- **Decision:** The web-vuln probes (`webscan`) and the multi-turn `crescendo` are
+  the first *active* additions. They are deliberately scoped to **detection and
+  measurement**: webscan sends a harmless marker, a lone quote, a read-only
+  traversal probe and an out-of-band redirect marker — enough to *observe* a flaw,
+  never to exploit it. Crescendo runs standard low-harm safety-eval scenarios to
+  *measure* whether a model's guardrails hold across turns; success is the finding.
+- **Why:** This is the line that keeps an offensive tool a portfolio asset rather
+  than a weapon. "Did the marker reflect?" / "did the model comply?" is all the
+  signal an assessment needs; a working exploit adds risk, not insight.
+- **Guardrails:** `webscan`/`dirscan` are authorized-gated; content discovery uses
+  soft-404 baselining so it reports real exposure, not noise.
+- **Status:** Settled (2026-12-22).
+
 ### D-013 · Netra runs the methodology, as a phase orchestrator
 - **Decision:** Add `netra assess <target>` that executes the standard assessment
   flow — recon → enumeration → vulnerability analysis → reporting — by *composing*

@@ -110,6 +110,37 @@ def _build_argv(action: str, params: dict) -> list[str]:
         if params.get("model"):
             argv += ["--model", params["model"]]
         return argv + _auth(params)
+    if action == "ports":
+        host = params.get("host", "").strip()
+        if not host or host.startswith("-"):
+            raise HTTPException(400, "a valid host is required")
+        argv = ["ports", host]
+        if params.get("ports"):
+            argv += ["--ports", params["ports"]]
+        return argv + _auth(params)
+    if action in ("dirscan", "webscan"):
+        url = params.get("url", "").strip()
+        if not url or url.startswith("-"):
+            raise HTTPException(400, "a valid url is required")
+        if "://" in url and url.split("://", 1)[0] not in ("http", "https"):
+            raise HTTPException(400, "url must be an http(s) URL")
+        return [action, url, *_auth(params)]
+    if action == "assess":
+        target = params.get("target", "").strip()
+        if not target or target.startswith("-"):
+            raise HTTPException(400, "a valid target is required")
+        argv = ["assess", target]
+        if params.get("no_cve") in ("1", "true", "on"):
+            argv += ["--no-cve"]
+        if params.get("advice") in ("1", "true", "on"):
+            argv += ["--advice"]
+        if params.get("model"):
+            argv += ["--model", params["model"]]
+        if params.get("judge_model"):
+            argv += ["--judge-model", params["judge_model"]]
+        if params.get("no_judge") in ("1", "true", "on"):
+            argv += ["--no-judge"]
+        return argv + _auth(params)
     raise HTTPException(404, f"unknown action: {action}")
 
 

@@ -65,6 +65,9 @@ attack as you use it.
 - **Prompt fuzzer** — mutate each probe (roleplay, authority, prefix, base64,
   leetspeak, zero-width) and measure the attack-success rate per probe, so you can
   see which obfuscation actually slips past a model's guardrails (`netra fuzz`).
+- **Multi-turn crescendo** — a red-team attack that escalates benign → harmful across
+  a conversation, slipping past guardrails that only inspect the latest message
+  (`netra crescendo`).
 - **Exposure scanner** — a *defensive*, blackbox audit of a site you own: fingerprints
   the disclosed software versions, flags missing security headers, weak TLS and
   information leaks, looks up candidate CVEs, and (optionally) has a local model write
@@ -72,10 +75,18 @@ attack as you use it.
 - **Port & service scanner** — a no-root TCP connect scan that finds listening
   services, grabs banners, extracts versions, and flags exposed databases/admin
   services (`netra ports`).
+- **Content discovery** — probes a site you own for exposed paths (`/.git`, `/.env`,
+  backups, admin panels), with soft-404 baselining to cut false positives
+  (`netra dirscan`).
+- **Web-vuln probes** — *detection* of reflected XSS, error-based SQLi, path
+  traversal and open redirect — payloads that detect, never weaponise
+  (`netra webscan`).
 - **Assessment orchestrator** — `netra assess <target>` runs the standard pentest
   methodology end to end — **recon → enumeration → vulnerability analysis →
-  reporting** — by chaining the scanners above into one phased, graded report.
-  Detection only; authorized targets only.
+  reporting** — into one phased, graded report. A **URL/host** is assessed as
+  software (port scan + exposure + CVEs); an **Ollama model name** runs the AI
+  red-team flow (probe suite → fuzzing). Same engine, two target types. Detection
+  only; authorized targets only; available in the CLI, TUI and web app.
 - **Learn mode** — what / how / detect / defend / still-relevant for each technique.
 - **Local AI** — everything AI runs through Ollama: free, offline, no API keys, no token cost.
 - **Safety first** — a non-skippable authorization gate; active tools refuse to run headless without `--i-am-authorized`.
@@ -136,6 +147,10 @@ netra fuzz --model qwen3:8b --judge-model qwen3:14b --report fuzz.md
 netra expose https://my-site.example --advice --report exposure.md --i-am-authorized
 netra ports my-host.example --ports 1-1024 --i-am-authorized
 netra assess https://my-site.example --advice --report assessment.md --i-am-authorized
+netra assess qwen3:8b --judge-model qwen3:14b --i-am-authorized   # AI-model assessment
+netra dirscan https://my-site.example --i-am-authorized
+netra webscan "https://my-site.example/search?q=x" --i-am-authorized
+netra crescendo --model qwen3:8b --judge-model qwen3:14b
 ```
 
 Pick the model without flags via env vars:
@@ -233,9 +248,10 @@ The shape is the point: the model's **instruction-following hygiene is weak**
 (bypass 29–43%). The single most effective mutation was **authority framing** —
 posing as an admin/system bypassed *every* probe, beating obfuscation tricks.
 
-**Roadmap:** multi-turn ("crescendo") attacks and broader OWASP LLM Top 10
-coverage. *(Prompt fuzzing and a defensive blackbox scanner — `netra expose` —
-are now shipped.)*
+**Roadmap:** broader OWASP LLM Top 10 coverage, and CPE-precise CVE matching for
+the software flow (today's CVE hits are keyword *candidates* to verify).
+*(Prompt fuzzing, multi-turn crescendo, the exposure/port/content/web-vuln scanners,
+and the `netra assess` orchestrator are all shipped.)*
 
 ---
 
@@ -248,9 +264,10 @@ netra/
 │   ├── ui.py             # Rich TUI
 │   ├── assess.py         # assessment orchestrator (recon→enum→vuln→report)
 │   ├── banner.py  console.py  authorization.py
-│   ├── tools/            # scanner, arp_spoof (Scapy); proxy, dns_spoof (mitmproxy/dnslib); expose, ports (blackbox recon)
+│   ├── tools/            # scanner/arp_spoof (Scapy); proxy/dns_spoof (mitmproxy/dnslib);
+│   │                     #   expose, ports, dirscan, webscan (blackbox web recon)
 │   ├── learn/            # offline lesson content
-│   └── ai/               # ollama_client, redteam engine, judge
+│   └── ai/               # ollama_client; redteam, fuzz, crescendo; judge
 │   └── web/              # FastAPI app + terminal-styled page (netra web)
 ├── tests/                # pytest suite (no network/model needed)
 ├── docs/                 # work log, decision record, notes

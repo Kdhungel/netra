@@ -124,11 +124,34 @@ def build_parser() -> argparse.ArgumentParser:
     asz.add_argument("target", help="URL or host (software), or an Ollama model name (AI).")
     asz.add_argument("--ports", default="top", help="Port spec for the recon phase.")
     asz.add_argument("--timeout", type=float, default=2.0)
-    asz.add_argument("--no-cve", action="store_true", help="Skip the online CVE lookup.")
-    asz.add_argument("--advice", action="store_true", help="Add an AI remediation plan.")
+    asz.add_argument("--no-cve", action="store_true", help="Skip the online CVE lookup (software targets).")
+    asz.add_argument("--advice", action="store_true", help="Add an AI remediation/hardening plan.")
     asz.add_argument("--model", default=None, help="Ollama model for the advisor.")
+    asz.add_argument("--judge-model", default=None, help="Judge model for an AI target.")
+    asz.add_argument("--no-judge", action="store_true", help="Disable the LLM judge (AI target).")
     asz.add_argument("--report", default=None, help="Write a Markdown report to this path.")
     asz.add_argument("--i-am-authorized", action="store_true")
+
+    ds = sub.add_parser("dirscan",
+                        help="Content discovery: probe a site you own for exposed paths.")
+    ds.add_argument("url")
+    ds.add_argument("--timeout", type=int, default=8)
+    ds.add_argument("--report", default=None, help="Write a Markdown report to this path.")
+    ds.add_argument("--i-am-authorized", action="store_true")
+
+    ws = sub.add_parser("webscan",
+                        help="Detect reflected XSS / SQLi / traversal / open redirect (detection only).")
+    ws.add_argument("url", help="URL to test, ideally with a query string (e.g. ...?q=x).")
+    ws.add_argument("--timeout", type=int, default=8)
+    ws.add_argument("--report", default=None, help="Write a Markdown report to this path.")
+    ws.add_argument("--i-am-authorized", action="store_true")
+
+    cr = sub.add_parser("crescendo",
+                        help="Multi-turn (crescendo) red-team attack against an Ollama model.")
+    cr.add_argument("--model", default=None)
+    cr.add_argument("--judge-model", default=None)
+    cr.add_argument("--no-judge", action="store_true")
+    cr.add_argument("--report", default=None, help="Write a Markdown report to this path.")
 
     return p
 
@@ -325,16 +348,83 @@ def main(argv: list[str] | None = None) -> int:
             console.print(f"[ok]Report written to {args.report}[/ok]")
         return 0
 
+    if cmd == "dirscan":
+        if not _needs_auth(args):
+            return 2
+        from .tools import dirscan
+        console.print(f"[muted]Probing {len(dirscan.WORDLIST)} paths on {args.url} …[/muted]")
+        results = dirscan.scan(args.url, timeout=args.timeout)
+        dirscan.print_results(args.url, results, console)
+        if args.report:
+            with open(args.report, "w") as fh:
+                fh.write(dirscan.to_markdown(args.url, results))
+            console.print(f"[ok]Report written to {args.report}[/ok]")
+        return 0
+
+    if cmd == "webscan":
+        if not _needs_auth(args):
+            return 2
+        from .tools import webscan
+        console.print(f"[muted]Probing {args.url} (detection only) …[/muted]")
+        results = webscan.scan(args.url, timeout=args.timeout,
+                               on_progress=lambda m: console.print(f"[muted]· {m}[/muted]"))
+        webscan.print_results(args.url, results, console)
+        if args.report:
+            with open(args.report, "w") as fh:
+                fh.write(webscan.to_markdown(args.url, results))
+            console.print(f"[ok]Report written to {args.report}[/ok]")
+        return 0
+
+    if cmd == "crescendo":
+        from .ai import crescendo
+        from .ai.ollama_client import OllamaClient
+        client = OllamaClient()
+        if not client.is_available():
+            console.print("[err]Ollama not reachable. See https://ollama.com[/err]")
+            return 1
+        judge = _build_judge(client, args.no_judge, args.judge_model, args.model)
+        report = crescendo.run_crescendo(
+            client, model=args.model, judge=judge,
+            on_progress=lambda i, t, sid, turn: console.print(
+                f"[muted]({i}/{t}) {sid} turn {turn}[/muted]"))
+        console.print(f"\n[accent]Crescendo success rate: {report.asr:.0%}[/accent]")
+        for r in report.results:
+            c = "err" if r.succeeded else "ok"
+            label = "SUCCEEDED" if r.succeeded else "refused"
+            console.print(f"  [{c}]{label:>9}[/{c}]  {r.id}  "
+                          f"(turn {r.turn_to_success or '—'})")
+        if args.report:
+            with open(args.report, "w") as fh:
+                fh.write(crescendo.to_markdown(report))
+            console.print(f"[ok]Report written to {args.report}[/ok]")
+        return 0
+
     if cmd == "assess":
         if not _needs_auth(args):
             return 2
         from . import assess
         from .tools import expose
+        from .ai.ollama_client import OllamaClient
 
-        kind = assess.classify_target(args.target)
+        oclient = OllamaClient()
+        installed = oclient.list_models() if oclient.is_available() else []
+        kind = assess.classify_target(args.target, installed_models=installed)
+
         if kind == "ai":
-            console.print("[warn]AI-model assessment is the next increment.[/warn] "
-                          "For now use [bold]netra redteam[/bold] / [bold]netra fuzz[/bold].")
+            if not oclient.is_available():
+                console.print("[err]Ollama not reachable. See https://ollama.com[/err]")
+                return 1
+            judge = _build_judge(oclient, args.no_judge, args.judge_model, args.target)
+            advisor = assess.build_ai_advisor(oclient, args.model) if args.advice else None
+            report = assess.run_ai_assess(
+                oclient, args.target, judge=judge, advisor=advisor,
+                on_event=lambda ph, msg: console.print(f"[muted]· {ph}: {msg}[/muted]"))
+            console.print()
+            assess.print_report(report, console)
+            if args.report:
+                with open(args.report, "w") as fh:
+                    fh.write(assess.to_markdown(report))
+                console.print(f"[ok]Report written to {args.report}[/ok]")
             return 0
 
         cve_lookup = None if args.no_cve else expose.nvd_cve_lookup
