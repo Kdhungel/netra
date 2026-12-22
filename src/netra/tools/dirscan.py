@@ -96,19 +96,9 @@ def _probe(url: str, timeout: int) -> tuple[int, int]:
     """Return (status, body_length). (0, 0) on connection error."""
     req = urllib.request.Request(url, headers={"User-Agent": expose.USER_AGENT})
     try:
-        try:
-            resp = urllib.request.urlopen(req, timeout=timeout, context=expose._tls_context())
-        except urllib.error.URLError as exc:
-            import ssl
-            if isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError):
-                resp = urllib.request.urlopen(
-                    req, timeout=timeout, context=ssl._create_unverified_context())
-            else:
-                raise
-        with resp:
-            body = resp.read(4096)
-            return resp.status, len(body)
-    except urllib.error.HTTPError as exc:  # 404/403/etc. are returned here, not raised past
+        with expose.open_url(req, timeout) as resp:
+            return resp.status, len(resp.read(4096))
+    except urllib.error.HTTPError as exc:  # 404/403/etc. carry the status we want
         return exc.code, 0
     except (urllib.error.URLError, OSError, ValueError):
         return 0, 0

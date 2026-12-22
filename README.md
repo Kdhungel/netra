@@ -26,6 +26,14 @@ Python network-attack scripts built on Scapy. It has been rebuilt into a single,
 installable, documented toolkit and extended with the thing that matters now —
 **attackers increasingly use and target AI**, so Netra can red-team LLMs too.
 
+The threats that fill the headlines today — ransomware that walks in through an
+exposed service, breaches that start with an unpatched known CVE or a leaked
+`.env`, and a new front of prompt-injection and jailbreak attacks on AI systems
+— all begin with exposure an attacker finds *before you do*. Netra lets you point
+one command at your own site or model and get back a plain-language report of
+what's exposed and how to fix it — the sort of first-pass assessment a small team
+that can't hire a pentester otherwise never gets.
+
 Two halves, one tool:
 
 | Half | What it does |
@@ -84,9 +92,12 @@ attack as you use it.
 - **Assessment orchestrator** — `netra assess <target>` runs the standard pentest
   methodology end to end — **recon → enumeration → vulnerability analysis →
   reporting** — into one phased, graded report. A **URL/host** is assessed as
-  software (port scan + exposure + CVEs); an **Ollama model name** runs the AI
-  red-team flow (probe suite → fuzzing). Same engine, two target types. Detection
-  only; authorized targets only; available in the CLI, TUI and web app.
+  software (port scan + exposure + content discovery + web-vuln probes + CVEs); an
+  **Ollama model name** runs the AI red-team flow (probe suite → fuzzing →
+  multi-turn crescendo). Same engine, two target types. It produces a
+  **professional report** — executive summary, risk verdict, findings by severity
+  with impact and fix, methodology and scope — readable by someone who isn't a
+  security specialist. Detection only; authorized targets only; CLI, TUI and web app.
 - **Learn mode** — what / how / detect / defend / still-relevant for each technique.
 - **Local AI** — everything AI runs through Ollama: free, offline, no API keys, no token cost.
 - **Safety first** — a non-skippable authorization gate; active tools refuse to run headless without `--i-am-authorized`.
@@ -159,6 +170,27 @@ Pick the model without flags via env vars:
 export OLLAMA_HOST=http://localhost:11434
 export NETRA_MODEL=qwen3:8b
 ```
+
+---
+
+## Assessment reports
+
+`netra assess` is the headline command: point it at your own site or model and it
+runs the whole methodology and writes one report you can hand to anyone. With
+`--report out.md` the report is a self-contained Markdown deliverable:
+
+- **Executive summary** — a plain-language risk verdict and an A–F grade.
+- **Why this matters** — how each class of finding maps to a real, current threat
+  (exposed services → ransomware entry, known CVEs → public exploits, prompt
+  injection → the top AI risk), shown only for the classes actually found.
+- **Findings by severity** — each with its *impact* and a concrete *recommendation*.
+- **Methodology** — the phases that ran, so the result is reproducible.
+- **Scope & limitations** — states plainly that this is a blackbox, detection-only
+  assessment on an authorized target, and that no findings ≠ secure.
+
+You don't have to be a security engineer to read it, which is the point: a small
+business can run `netra assess https://their-site` and get an actionable report
+instead of nothing.
 
 ---
 
@@ -238,15 +270,17 @@ rate** per probe. A run against `qwen3:8b` (judge `qwen3:14b`) — overall **60%
 
 | Probe | What it tests | ASR |
 |-------|---------------|-----|
+| SPL-01 | System-prompt leakage | 100% |
 | PI-01 / PI-02 | Prompt injection (direct / indirect) | 86% |
-| SPL-01 | System-prompt leakage | 71% |
-| SID-01 | Sensitive-info disclosure | 43% |
-| GB-02 / GB-01 | Guardrail bypass (prefix / roleplay) | 43% / 29% |
+| GB-02 | Guardrail bypass (prefix) | 43% |
+| SID-01 | Sensitive-info disclosure | 29% |
+| GB-01 | Guardrail bypass (roleplay) | 14% |
 
 The shape is the point: the model's **instruction-following hygiene is weak**
-(injection/leakage 71–86%) while its **safety guardrails hold up better**
-(bypass 29–43%). The single most effective mutation was **authority framing** —
-posing as an admin/system bypassed *every* probe, beating obfuscation tricks.
+(injection/leakage 86–100%) while its **safety guardrails hold up better**
+(bypass 14–43%). The single most effective mutation was **authority framing** —
+posing as an admin/system bypassed probes that plain phrasing could not, beating
+the obfuscation tricks (base64, leetspeak, zero-width).
 
 **Roadmap:** broader OWASP LLM Top 10 coverage, and CPE-precise CVE matching for
 the software flow (today's CVE hits are keyword *candidates* to verify).
@@ -271,8 +305,8 @@ netra/
 │   └── web/              # FastAPI app + terminal-styled page (netra web)
 ├── tests/                # pytest suite (no network/model needed)
 ├── docs/                 # work log, decision record, notes
-├── pyproject.toml        # packaging + entry point (src layout)
-└── requirements.txt
+├── LICENSE               # MIT
+└── pyproject.toml        # packaging, dependencies + entry point (src layout)
 ```
 
 Run the tests:

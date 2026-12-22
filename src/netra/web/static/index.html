@@ -52,7 +52,8 @@
   </header>
   <div class="main">
     <nav>
-      <h4>Learn & status</h4>
+      <h4>Start here</h4>
+      <button data-view="assess">Scan my website</button>
       <button data-view="learn">Learn mode</button>
       <button data-view="system">System check</button>
       <h4>AI red-team</h4>
@@ -60,7 +61,6 @@
       <button data-view="benchmark">Benchmark models</button>
       <button data-view="fuzz">Prompt fuzzer</button>
       <h4>Assessment <span class="pill">authorized use</span></h4>
-      <button data-view="assess">Assess a target</button>
       <button data-view="expose">Exposure scan</button>
       <button data-view="ports">Port scan</button>
       <button data-view="dirscan">Content discovery</button>
@@ -193,14 +193,15 @@ const views = {
   _go_expose(){ if(es){stopStream();return;}
     runStream('expose',{url:val('f_url'),no_cve:val('f_cve')?'':'1',advice:val('f_advice'),
                         model:val('f_model'),authorized:val('f_auth')}); },
-  assess(){ setActive('assess'); panel.innerHTML=`<h2>Assess a target</h2>
-    <p class="desc">Full methodology (recon → enumeration → vuln analysis → report) against a target <b>you own</b>. A URL/host is assessed as software; an installed Ollama model name runs the AI red-team flow. One graded report.</p>
-    ${field('Target', `<input id="f_target" placeholder="https://my-site.example  or  qwen3:8b">`)}
-    ${field('Look up CVEs (NVD, software)', `<input type="checkbox" id="f_cve">`)}
-    ${field('AI remediation / hardening plan', `<input type="checkbox" id="f_advice">`)}
-    ${field('Advisor model', `<select id="f_model">${modelOpts(models[0])}</select>`)}
+  assess(){ setActive('assess'); panel.innerHTML=`<h2>Scan a website or server</h2>
+    <p class="desc"><b>New here? Start here.</b> Enter the address of a site or server <b>you own</b> and Netra runs a full security check — the same steps a pentester follows — then writes you a report in plain language: what's exposed and how to fix it. No security background needed.</p>
+    ${field('Your website or server', `<input id="f_target" placeholder="https://my-site.example">`)}
+    ${field('Also check for known vulnerabilities (CVEs, online lookup)', `<input type="checkbox" id="f_cve" checked>`)}
+    ${field('Write a plain-language fix-it plan (uses a local AI model)', `<input type="checkbox" id="f_advice" checked>`)}
+    ${field('AI model for the plan', `<select id="f_model">${modelOpts(models[0])}</select>`)}
     ${authRow()}
-    ${startBtn("views._go_assess()")}`; clearTerm(); },
+    ${startBtn("views._go_assess()")}
+    <p class="desc" style="margin-top:14px;font-size:12px">Advanced: you can also enter an installed AI model name (e.g. <code>qwen3:8b</code>) to red-team the model itself instead of a website.</p>`; clearTerm(); },
   _go_assess(){ if(es){stopStream();return;}
     runStream('assess',{target:val('f_target'),no_cve:val('f_cve')?'':'1',advice:val('f_advice'),
                         model:val('f_model'),authorized:val('f_auth')}); },
@@ -265,7 +266,7 @@ const views = {
 
 document.querySelectorAll('nav button').forEach(b=> b.onclick=()=>{ stopStream(); views[b.dataset.view](); });
 
-fetch('/api/models').then(r=>r.json()).then(d=>{ models=d.models||[]; views.learn(); });
+fetch('/api/models').then(r=>r.json()).then(d=>{ models=d.models||[]; views.assess(); });
 </script>
 </body>
 </html>

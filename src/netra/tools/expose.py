@@ -28,11 +28,21 @@ USER_AGENT = "Netra/1.0 (+security-exposure-scanner)"
 
 # severities, high → low, with a rank for sorting
 CRITICAL, HIGH, MEDIUM, LOW, INFO = "critical", "high", "medium", "low", "info"
-_SEV_RANK = {CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, INFO: 4}
+SEVERITIES = (CRITICAL, HIGH, MEDIUM, LOW, INFO)   # worst → least, for counts/ordering
+_SEV_RANK = {s: i for i, s in enumerate(SEVERITIES)}
 
 
 def severity_rank(sev: str) -> int:
     return _SEV_RANK.get(sev, 99)
+
+
+_GRADE_LETTERS = {0: "F", 1: "D", 2: "C", 3: "B", 4: "A"}
+
+
+def grade_letter(findings: list) -> str:
+    """Coarse A–F headline grade from the worst finding (A when there are none)."""
+    worst = min((severity_rank(f.severity) for f in findings), default=4)
+    return _GRADE_LETTERS[worst]
 
 
 @dataclass
@@ -70,10 +80,7 @@ class ExposureReport:
     @property
     def grade(self) -> str:
         """A coarse A–F letter from the worst finding, for a quick headline."""
-        if self.error:
-            return "?"
-        worst = min((severity_rank(f.severity) for f in self.findings), default=4)
-        return {0: "F", 1: "D", 2: "C", 3: "B", 4: "A"}[worst]
+        return "?" if self.error else grade_letter(self.findings)
 
 
 # --------------------------------------------------------------------------
@@ -259,7 +266,7 @@ def _headers_to_dict(msg) -> dict[str, str]:
     return out
 
 
-def _tls_context() -> ssl.SSLContext:
+def tls_context() -> ssl.SSLContext:
     """A verifying TLS context that uses certifi's CA bundle when available.
 
     Python does not read the macOS/Windows system trust store, so a stock install
@@ -275,21 +282,46 @@ def _tls_context() -> ssl.SSLContext:
     return ctx
 
 
-def fetch(url: str, timeout: int = 10):
-    """GET *url*, following redirects. A certificate that fails verification is not
-    fatal for a blackbox scan: we retry without verification so we can still read
-    what the server serves (the bad cert is reported separately by the TLS check).
-    Returns (status, headers_dict, headers_multi, body, final_url)."""
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+def unverified_context() -> ssl.SSLContext:
+    """A context that skips certificate verification — only used to still read what
+    a server serves when its certificate fails to verify (the failure is reported
+    as a finding, not silently ignored)."""
+    return ssl._create_unverified_context()
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A handler that does not follow redirects, so callers can inspect Location."""
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def open_url(req: urllib.request.Request, timeout: int, follow: bool = True):
+    """Open *req*, verifying the certificate, and on a verification failure retry
+    once without verification. The single place this fallback lives, shared by every
+    HTTP probe. Returns the response object (the caller closes it). HTTP errors
+    (4xx/5xx and un-followed 3xx) propagate so the caller can read the status."""
+    def opener(verify: bool):
+        handlers = [urllib.request.HTTPSHandler(
+            context=tls_context() if verify else unverified_context())]
+        if not follow:
+            handlers.insert(0, _NoRedirect())
+        return urllib.request.build_opener(*handlers)
+
     try:
-        resp = urllib.request.urlopen(req, timeout=timeout, context=_tls_context())
+        return opener(verify=True).open(req, timeout=timeout)
     except urllib.error.URLError as exc:
         if isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError):
-            resp = urllib.request.urlopen(
-                req, timeout=timeout, context=ssl._create_unverified_context())
-        else:
-            raise
-    with resp:
+            return opener(verify=False).open(req, timeout=timeout)
+        raise
+
+
+def fetch(url: str, timeout: int = 10):
+    """GET *url*, following redirects. A certificate that fails verification is not
+    fatal for a blackbox scan: :func:`open_url` retries without verification so we
+    can still read what the server serves (the bad cert is reported separately by
+    the TLS check). Returns (status, headers_dict, headers_multi, body, final_url)."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with open_url(req, timeout) as resp:
         raw = resp.read(512 * 1024)  # cap body; we only need headers + a sniff
         body = raw.decode("utf-8", "replace")
         multi = list(resp.headers.items())
@@ -306,11 +338,11 @@ def probe_tls(host: str, port: int = 443, timeout: int = 10):
 
     verify_failed = False
     try:
-        proto, cert = handshake(_tls_context())
+        proto, cert = handshake(tls_context())
     except ssl.SSLCertVerificationError:
         verify_failed = True
         try:  # still read the protocol so we can grade it (the cert won't be available)
-            proto, cert = handshake(ssl._create_unverified_context())
+            proto, cert = handshake(unverified_context())
         except Exception:
             return None, None, True
     except Exception:

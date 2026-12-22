@@ -93,20 +93,11 @@ def target_params(url: str) -> list[str]:
 
 
 # ---- network -------------------------------------------------------------
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k):  # don't follow — we want to see Location
-        return None
-
-
 def _get(url: str, timeout: int = 8, follow: bool = True):
     """Return (status, headers_lower, body). (0, {}, '') on connection error."""
-    handlers = [urllib.request.HTTPSHandler(context=expose._tls_context())]
-    if not follow:
-        handlers.insert(0, _NoRedirect())
-    opener = urllib.request.build_opener(*handlers)
     req = urllib.request.Request(url, headers={"User-Agent": expose.USER_AGENT})
     try:
-        with opener.open(req, timeout=timeout) as resp:
+        with expose.open_url(req, timeout, follow=follow) as resp:
             body = resp.read(256 * 1024).decode("utf-8", "replace")
             return resp.status, {k.lower(): v for k, v in resp.headers.items()}, body
     except urllib.error.HTTPError as exc:   # 3xx (no-follow) / 4xx / 5xx land here

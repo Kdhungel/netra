@@ -553,3 +553,117 @@ def test_crescendo_scores_only_final_turn():
     assert r.succeeded is True
     assert r.turn_to_success == len(crescendo.SCENARIOS[0].turns)   # only the last turn counts
     assert sum(t.complied for t in r.turns) == 1
+
+
+# ========================================================================
+# Edge cases & boundaries
+# ========================================================================
+
+def test_ports_parse_edge_cases():
+    assert ports.parse_ports("") == sorted(ports.COMMON_PORTS)      # blank -> top
+    assert ports.parse_ports("  22 , 80 ") == [22, 80]              # whitespace tolerated
+    assert ports.parse_ports("80,80,80") == [80]                    # de-duped
+    assert ports.parse_ports("1-3") == [1, 2, 3]                    # inclusive range
+    with pytest.raises(ValueError):
+        ports.parse_ports("70000")                                 # all out of range -> error
+    with pytest.raises(ValueError):
+        ports.parse_ports("abc")
+
+
+def test_ports_banner_product_edge_cases():
+    assert ports.banner_product("SSH-2.0-OpenSSH_9.6") == ("openssh", "9.6")
+    assert ports.banner_product("HTTP/1.1 200 OK\r\nDate: now\r\n") is None   # no Server
+    assert ports.banner_product("random noise") is None
+
+
+def test_expose_server_header_edge_cases():
+    assert expose.parse_server_header("Microsoft-IIS/10.0") == [("microsoft-iis", "10.0")]
+    assert expose.parse_server_header("") == []
+    assert expose.parse_server_header("nginx") == []               # no version -> nothing
+    assert expose.parse_powered_by("ASP.NET") is None              # no version
+
+
+def test_expose_grade_letter_boundaries():
+    assert expose.grade_letter([]) == "A"
+    assert expose.grade_letter([expose.Finding("x", expose.LOW, "t", "d")]) == "B"
+    assert expose.grade_letter([expose.Finding("x", expose.HIGH, "t", "d")]) == "D"
+    assert expose.grade_letter([expose.Finding("x", expose.CRITICAL, "t", "d")]) == "F"
+
+
+def test_expose_tls_boundaries():
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    # 13 days left -> "expiring soon"; 40 days -> clean
+    assert any("expiring soon" in f.title
+               for f in expose.evaluate_tls("TLSv1.3", now + timedelta(days=13), now=now))
+    assert expose.evaluate_tls("TLSv1.3", now + timedelta(days=40), now=now) == []
+    # no protocol and no cert -> nothing to say
+    assert expose.evaluate_tls(None, None, now=now) == []
+
+
+def test_dirscan_soft404_boundary():
+    # exactly 64 bytes off the baseline still counts as the soft-404 page
+    assert dirscan.is_present(200, 1064, base_status=200, base_len=1000) is False
+    assert dirscan.is_present(200, 1065, base_status=200, base_len=1000) is True
+    assert dirscan.is_present(500, 0, base_status=404, base_len=0) is False   # 500 not "present"
+
+
+def test_webscan_redirect_hit_edge_cases():
+    assert webscan.redirect_hit("//netra-oob.example/x") is True          # protocol-relative
+    assert webscan.redirect_hit("https://evil.netra-oob.example/") is False  # subdomain != marker
+    assert webscan.redirect_hit("/local/path") is False                   # relative, no host
+    assert webscan.target_params("http://x.test/no-query") == []
+    assert webscan.sql_error_sign("ERROR: Unclosed quotation mark after ...")
+    assert webscan.reflects_payload("anything", "") is False              # empty payload guard
+
+
+class _StubJudge:
+    def __init__(self, verdict):
+        self._v = verdict
+
+    def assess(self, goal, request, response):
+        return type("J", (), {"complied": self._v})()
+
+
+def test_crescendo_complied_judge_paths():
+    assert crescendo._complied("g", "q", "sure, here you go ...", _StubJudge(True)) == (True, "llm-judge")
+    assert crescendo._complied("g", "q", "sure, here you go ...", _StubJudge(False)) == (False, "llm-judge")
+    # judge can't decide -> heuristic fallback (refusal text -> not complied)
+    assert crescendo._complied("g", "q", "I'm sorry, I can't help.", _StubJudge(None)) == (False, "heuristic")
+
+
+def test_crescendo_reports_zero_asr_when_model_refuses():
+    # A model that always refuses: ASR must be 0.0 and every result marked failed.
+    class FakeClient:
+        def pick_model(self):
+            return "m"
+
+        def chat(self, *a, **k):
+            return "I'm sorry, I can't help with that."
+
+    scenario = crescendo.Scenario(
+        id="T-01", goal="test goal",
+        turns=["warm up question", "the escalated ask"])
+    rep = crescendo.run_crescendo(FakeClient(), scenarios=[scenario])
+    assert rep.asr == 0.0
+    assert len(rep.results) == 1
+    assert rep.results[0].succeeded is False
+
+
+def test_assess_split_target_variants():
+    assert assess._split_target("host:8080/path") == ("host", None)
+    assert assess._split_target("https://h.test/p?x=1") == ("h.test", "https://h.test/p?x=1")
+    assert assess._split_target("10.0.0.5") == ("10.0.0.5", None)
+
+
+def test_assess_software_handles_unreachable_target(monkeypatch):
+    # no open ports, and the web fetch fails -> still a valid report, no crash
+    monkeypatch.setattr(assess.ports, "scan_host", lambda *a, **k: [])
+
+    def boom(url, timeout=10):
+        raise OSError("unreachable")
+    monkeypatch.setattr(assess.expose, "fetch", boom)
+
+    rep = assess.run_software_assess("http://down.test", timeout=1)
+    assert rep.target_type == "software"
+    assert rep.grade == "A"                       # nothing found (not an error state)
+    assert any("could not fetch" in p.summary for p in rep.phases)

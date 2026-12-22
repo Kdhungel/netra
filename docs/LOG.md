@@ -6,6 +6,26 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 
 ---
 
+## 2026-12-22 — Final polish for public release
+
+- **`assess` now emits a professional report.** `to_markdown` rewritten into a real
+  engagement deliverable: executive summary + plain-language risk verdict + A–F
+  grade, a "Why this matters" block mapping each finding class to a current threat
+  (shown only for classes actually found), findings grouped by severity with
+  *impact* + *recommendation*, a methodology section, and an explicit scope &
+  limitations statement (blackbox, detection-only, authorized targets, no findings
+  ≠ secure). Goal: readable by a non-specialist — a small team can run one command
+  and get an actionable report. See [DECISIONS.md](DECISIONS.md) → D-015.
+- **Edge/boundary tests** added across ports/expose/dirscan/webscan/crescendo/assess:
+  50 → **61 passing**.
+- Added `expose.SEVERITIES` (single ordered severity tuple) and
+  `AssessReport.severity_counts`, replacing ad-hoc severity lists (DRY).
+- Regenerated `requirements.txt` from `pyproject.toml` (the stale original, which
+  still referenced the dropped AI tutor and Kali-only packages, had been removed).
+- README refreshed: current-threat framing, an "Assessment reports" section, the
+  `assess` feature bullet (full software chain + AI crescendo + the report), and
+  the latest live fuzz numbers.
+
 ## 2026-12-22 — Depth: content discovery, web-vuln probes, multi-turn crescendo
 
 - **Software track** gained two enumeration tools, wired into `assess` as phases and

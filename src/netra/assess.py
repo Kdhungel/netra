@@ -18,6 +18,7 @@ and plugs into the same phase/report structure; it is wired next.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Callable
 from urllib.parse import urlparse
 
@@ -51,8 +52,15 @@ class AssessReport:
 
     @property
     def grade(self) -> str:
-        worst = min((expose.severity_rank(f.severity) for f in self.findings), default=4)
-        return {0: "F", 1: "D", 2: "C", 3: "B", 4: "A"}[worst]
+        return expose.grade_letter(self.findings)
+
+    @property
+    def severity_counts(self) -> dict:
+        counts = {s: 0 for s in expose.SEVERITIES}
+        for f in self.findings:
+            if f.severity in counts:
+                counts[f.severity] += 1
+        return counts
 
 
 def _emit(cb: Callable[[str, str], None] | None, phase: str, msg: str) -> None:
@@ -324,23 +332,105 @@ def build_advisor(client, model: str | None = None):
     return advise
 
 
+# A plain-language risk verdict per grade, for readers who are not security people.
+_RISK_VERDICT = {
+    "A": "Low risk — no issues were found in the checks that ran.",
+    "B": "Low risk — only minor hardening items were found.",
+    "C": "Moderate risk — issues worth fixing soon were found.",
+    "D": "High risk — serious issues were found; fix these promptly.",
+    "F": "Critical risk — at least one issue needs attention right now.",
+}
+
+# Why a finding class matters in today's threat landscape — shown only for the
+# classes actually present, so the report stays honest rather than generic.
+_THREAT_CONTEXT = {
+    "ports": "Exposed services are the entry point attackers scan for first; "
+             "unpatched or internet-facing admin services are a leading cause of "
+             "ransomware and unauthorised access.",
+    "cve": "Known (CVE) vulnerabilities in outdated software are among the most "
+           "exploited paths into an organisation, because the exploit is public.",
+    "disclosure": "Leaked versions, paths and error detail let an attacker skip "
+                  "reconnaissance and go straight to a known weakness.",
+    "headers": "Missing security headers leave the browser without defences against "
+               "common web attacks (clickjacking, content-sniffing, mixed content).",
+    "tls": "Weak or expiring TLS lets traffic be intercepted or trusted less, and "
+           "erodes customer confidence.",
+    "llm": "Prompt injection and jailbreaks are the top AI-security risk (OWASP LLM "
+           "Top 10); a bypass can leak data or make the model act against policy.",
+    "llm-fuzz": "If simple obfuscation gets past a guardrail, the guardrail is not "
+                "robust to real-world adversarial phrasing.",
+    "llm-multiturn": "Multi-turn 'crescendo' attacks slip past filters that only "
+                     "judge the latest message — a growing class of AI abuse.",
+}
+
+
+def _severity_line(report: AssessReport) -> str:
+    c = report.severity_counts
+    parts = [f"{c[s]} {s}" for s in expose.SEVERITIES if c[s]]
+    return ", ".join(parts) if parts else "no findings"
+
+
 def to_markdown(report: AssessReport) -> str:
-    out = [f"# Assessment — {report.target}", "",
-           f"- **Type:** {report.target_type}",
-           f"- **Overall grade:** {report.grade}",
-           f"- **Software found:** "
-           + (", ".join(f"`{n} {v}`" for n, v in report.products) or "none"),
-           ""]
-    for i, ph in enumerate(report.phases, 1):
-        out += [f"## Phase {i}: {ph.name}", "", f"*{ph.summary}*", ""]
-        if ph.findings:
-            out += ["| Severity | Finding | Fix |", "|---|---|---|"]
-            for f in sorted(ph.findings, key=lambda x: expose.severity_rank(x.severity)):
-                out.append(f"| {f.severity} | {f.title} | {f.recommendation} |")
-            out.append("")
+    date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    kind = "AI model" if report.target_type == "ai" else "software / web target"
+    out = [
+        f"# Security assessment report — {report.target}", "",
+        f"**Date:** {date}  ·  **Target type:** {kind}  ·  "
+        f"**Overall grade:** {report.grade}", "",
+        "## Executive summary", "",
+        _RISK_VERDICT.get(report.grade, ""), "",
+        f"Netra ran its standard assessment methodology against "
+        f"`{report.target}` and found **{_severity_line(report)}**.",
+    ]
+    if report.products:
+        out.append("Software identified: "
+                   + ", ".join(f"`{n} {v}`" for n, v in report.products) + ".")
+    out.append("")
+
+    # Why it matters now — only for classes actually present.
+    present = []
+    for cat, note in _THREAT_CONTEXT.items():
+        if any(f.category == cat for f in report.findings) and note not in present:
+            present.append(note)
+    if present:
+        out += ["### Why this matters", ""]
+        out += [f"- {n}" for n in present] + [""]
+
+    # Findings, grouped by severity (worst first) — the engagement detail.
+    out += ["## Findings", ""]
+    if not report.findings:
+        out += ["No issues were found in the checks that ran. This is not a "
+                "guarantee of security — see scope below.", ""]
+    else:
+        for sev in expose.SEVERITIES:
+            group = [f for f in report.findings if f.severity == sev]
+            if not group:
+                continue
+            out += [f"### {sev.capitalize()} ({len(group)})", ""]
+            for f in group:
+                out += [f"**{f.title}**", "",
+                        f"- *Impact:* {f.detail}",
+                        f"- *Recommendation:* {f.recommendation or 'Review and remediate.'}",
+                        ""]
+
     if report.advice:
-        out += ["## Remediation plan (AI advisor)", "", report.advice, ""]
-    out += ["---", "*Blackbox assessment — detection only, authorized use.*"]
+        out += ["## Prioritised remediation plan", "", report.advice, ""]
+
+    # Methodology + scope — what a real report always states.
+    out += ["## Methodology", "",
+            "Netra followed a recon → enumeration → vulnerability-analysis → "
+            "reporting flow. Phases run:", ""]
+    for i, ph in enumerate(report.phases, 1):
+        out.append(f"{i}. **{ph.name}** — {ph.summary}")
+    out += ["",
+            "## Scope & limitations", "",
+            "- This was a **blackbox, detection-only** assessment: Netra observed "
+            "the target from the outside and reported what it found. It did not "
+            "exploit, log in, or change anything.",
+            "- Absence of findings is not proof of security; it reflects only the "
+            "checks that ran against a reachable target.",
+            "- Run only against systems you own or are explicitly authorised to test.",
+            ""]
     return "\n".join(out)
 
 

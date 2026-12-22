@@ -1,12 +1,20 @@
-# Core (works on macOS, Linux, Windows) — the TUI, Learn mode and scanner.
+# Netra runtime dependencies.
+#
+# pyproject.toml is the source of truth; this file mirrors it for people who
+# prefer `pip install -r requirements.txt`. For development and tests use the
+# project extras instead:  pip install -e ".[dev]"
+
+# Core (TUI + classic network tools)
 scapy>=2.5.0
 rich>=13.0.0
 
-# Optional: AI red-team module + offline AI tutor. Talks to a local Ollama
-# server (https://ollama.com) over HTTP — free, local, no API keys.
-#   1) install Ollama, 2) `ollama pull llama3.2`, 3) uncomment below.
-# requests>=2.28.0
+# AI / LLM red-teaming (talks to a local Ollama server over HTTP)
+requests>=2.28.0
 
-# Optional: traffic-rewriting attack modules (ARP MITM payloads, DNS spoof,
-# code injector, file interceptor). Linux + root only (Kali recommended).
-# NetfilterQueue>=1.1.0
+# Web app (FastAPI + SSE front-end)
+fastapi>=0.110
+uvicorn>=0.29
+
+# Network MITM tools (ARP/DNS). Optional — needed only for the MITM module.
+mitmproxy>=11.0
+dnslib>=0.9.24

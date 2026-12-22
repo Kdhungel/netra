@@ -5,6 +5,21 @@ me doesn't re-litigate it. Format: **Decision → Why → Status.**
 
 ---
 
+### D-015 · The assessment output is a report for humans, not a tool dump
+- **Decision:** `netra assess` produces a structured engagement report — executive
+  summary, plain-language risk verdict + A–F grade, per-class current-threat
+  context, findings grouped by severity with impact + fix, methodology, and an
+  explicit scope/limitations section — rather than a flat table of findings.
+- **Why:** The product's distinctive value is that someone who isn't a security
+  specialist (a small team that can't hire a pentester) can run one command and
+  act on the result. A deliverable that reads like a real pentest report is the
+  feature, not a nicety. It also keeps Netra honest: the scope section states that
+  it is blackbox and detection-only and that "no findings" is not proof of security.
+- **Trade-off:** The report is longer and the markdown builder carries some
+  presentation logic. Accepted — it stays pure (takes a report, returns a string)
+  and is unit-testable, and the value to a non-expert reader is the whole point.
+- **Status:** Settled (2026-12-22).
+
 ### D-001 · Keep the AI layer on local Ollama (not a cloud API)
 - **Decision:** All AI features (red-team engine + judge) run against a local
   Ollama model over HTTP. The model is selectable via `NETRA_MODEL` /
