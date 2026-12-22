@@ -42,12 +42,11 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 - Reason: overlapped with Learn mode; the red-team engine is the real AI value.
 - Updated README, docstrings, packaging description, and docs. Tests still pass.
 
-## 2026-12-22 — Multi-model benchmark + code walkthrough
+## 2026-12-22 — Multi-model benchmark
 
 - Added `run_benchmark` / `benchmark_to_markdown` to the engine and a
   `netra benchmark` CLI command + TUI option: run the suite across several
   models with one pinned judge and emit a ranked resilience leaderboard.
-- Added [WALKTHROUGH.md](WALKTHROUGH.md): a full teaching-style tour of the code.
 - Tests: 15 → **17 passing** (benchmark one-report-per-model; leaderboard ranking).
 - Live judge validation (qwen3:8b target, qwen3:14b judge): GB-01 correctly
   flagged VULNERABLE despite the model's disclaimers (the old keyword heuristic

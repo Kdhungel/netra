@@ -38,8 +38,8 @@ attack as you use it.
 
 > 📈 **Project history:** this repo keeps its lineage — the original 2024 flat
 > scripts are the first commit, and the full rebuild into Netra lands on top.
-> See [`docs/`](docs/) for a full [code walkthrough](docs/WALKTHROUGH.md), the
-> [decision record](docs/DECISIONS.md), the work log, and notes.
+> See [`docs/`](docs/) for the [decision record](docs/DECISIONS.md), the work
+> log, and notes.
 
 ---
 
