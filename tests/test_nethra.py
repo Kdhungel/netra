@@ -213,3 +213,34 @@ def test_dns_spoof_answers_target_with_redirect_ip():
     reply = DNSRecord.parse(dns_spoof.build_reply(query, "example.com", "10.0.0.5"))
     answers = [rr for rr in reply.rr if rr.rtype == QTYPE.A]
     assert answers and str(answers[0].rdata) == "10.0.0.5"
+
+
+# ---- web app ------------------------------------------------------------
+from nethra.web import app as webapp  # noqa: E402
+
+
+def test_web_build_argv_allowlist_and_auth():
+    assert webapp._build_argv("scan", {"target": "10.0.0.0/24"}) == ["scan", "10.0.0.0/24"]
+    # active tool only gets the auth flag when the request says so
+    assert "--i-am-authorized" not in webapp._build_argv("sniff", {"port": "8080"})
+    assert "--i-am-authorized" in webapp._build_argv("sniff", {"port": "8080", "authorized": "1"})
+    redteam = webapp._build_argv("redteam", {"model": "m", "no_judge": "1"})
+    assert redteam == ["redteam", "--model", "m", "--no-judge"]
+
+
+def test_web_build_argv_rejects_unknown_and_bad_port():
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException):
+        webapp._build_argv("rm-rf", {})
+    with pytest.raises(HTTPException):
+        webapp._build_argv("sniff", {"port": "; rm"})  # non-numeric port rejected
+
+
+def test_web_endpoints_serve():
+    from fastapi.testclient import TestClient
+    client = TestClient(webapp.create_app())
+    assert client.get("/").status_code == 200
+    assert client.get("/api/meta").json()["version"]
+    lessons = client.get("/api/lessons").json()
+    assert any(l["key"] == "sniffer" for l in lessons)
+    assert "checks" in client.get("/api/system").json()

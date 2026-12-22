@@ -6,6 +6,20 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 
 ---
 
+## 2026-12-22 — Local web app front-end (FastAPI + SSE)
+
+- Added `nethra/web/` — a FastAPI app + a single terminal-styled page, launched
+  with `nethra web` (default http://127.0.0.1:8700). Runs alongside the TUI.
+- Design: the browser names an allowlisted *action*; the server builds the argv
+  and runs the same `nethra` CLI as a subprocess, streaming stdout to the page
+  over Server-Sent Events. No logic duplicated (terminal + app, one engine).
+  ANSI output is converted to HTML client-side so Rich colours survive.
+- Active tools only get `--i-am-authorized` when the UI's acknowledgement box is
+  ticked; server binds 127.0.0.1 by default; argv is built via exec (no shell).
+- Also made `scan`/`arp` show a friendly "needs root + pcap driver" message
+  instead of a scapy traceback.
+- Packaging: added `[web]` extra (fastapi, uvicorn). Tests 24 → **27**.
+
 ## 2026-12-22 — Cross-platform MITM tools (mitmproxy + dnslib)
 
 - Rebuilt the HTTP sniffer, code injector and file interceptor on **mitmproxy**

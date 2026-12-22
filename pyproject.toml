@@ -31,7 +31,10 @@ mitm = ["mitmproxy>=11.0", "dnslib>=0.9.24"]
 # AI red-team + judge. Talks to a local Ollama server over HTTP
 # (no API keys, no cloud, no token cost). `requests` is the only extra dep.
 ai = ["requests>=2.28.0"]
-dev = ["pytest>=7.0", "mitmproxy>=11.0", "dnslib>=0.9.24"]
+# Local web app (terminal-styled GUI) served alongside the TUI.
+web = ["fastapi>=0.110", "uvicorn>=0.29"]
+dev = ["pytest>=7.0", "mitmproxy>=11.0", "dnslib>=0.9.24",
+       "fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27"]
 
 [project.scripts]
 nethra = "nethra.cli:main"
@@ -43,6 +46,9 @@ Source = "https://github.com/Kdhungel/nethra"
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["nethra*"]
+
+[tool.setuptools.package-data]
+"nethra.web" = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

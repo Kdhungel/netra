@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nethra</title>
+<style>
+  :root{
+    --bg:#0b0b0f; --panel:#121219; --edge:#2a2a3a; --fg:#d8d8e0; --muted:#7a7a8c;
+    --magenta:#c678dd; --cyan:#56b6c2; --green:#98c379; --red:#e06c75; --yellow:#e5c07b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--fg);font:14px/1.5 "SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;}
+  a{color:var(--cyan)}
+  .wrap{display:flex;flex-direction:column;height:100vh}
+  header{padding:8px 14px;border-bottom:1px solid var(--edge)}
+  header pre{margin:0;color:var(--magenta);font-size:11px;line-height:1.15}
+  header .sub{color:var(--muted)} header .tag{color:var(--cyan)}
+  .main{display:flex;flex:1;min-height:0}
+  nav{width:230px;border-right:1px solid var(--edge);padding:10px;overflow:auto}
+  nav h4{color:var(--muted);margin:14px 6px 6px;font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+  nav button{display:block;width:100%;text-align:left;background:transparent;color:var(--fg);
+    border:1px solid transparent;border-radius:6px;padding:7px 10px;margin:2px 0;cursor:pointer;font:inherit}
+  nav button:hover{background:#1b1b26;border-color:var(--edge)}
+  nav button.active{background:#20202e;border-color:var(--magenta);color:#fff}
+  .content{flex:1;display:flex;flex-direction:column;min-width:0}
+  #panel{padding:12px 16px;border-bottom:1px solid var(--edge);background:var(--panel)}
+  #panel h2{margin:0 0 8px;color:var(--magenta);font-size:15px}
+  #panel .desc{color:var(--muted);margin:0 0 10px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0}
+  label{color:var(--muted);min-width:120px}
+  input,select{background:#0e0e15;color:var(--fg);border:1px solid var(--edge);border-radius:5px;padding:6px 8px;font:inherit;min-width:220px}
+  input[type=checkbox]{min-width:auto}
+  .btn{background:var(--magenta);color:#111;border:none;border-radius:6px;padding:7px 14px;cursor:pointer;font:inherit;font-weight:700}
+  .btn:hover{filter:brightness(1.1)} .btn.stop{background:var(--red);color:#fff}
+  .btn:disabled{opacity:.5;cursor:default}
+  #term{flex:1;overflow:auto;padding:12px 16px;white-space:pre-wrap;word-break:break-word}
+  #term .sys{color:var(--muted)} #term .hr{color:var(--edge)}
+  .lesson{margin:0 0 18px} .lesson h3{color:var(--cyan);margin:0 0 2px}
+  .lesson .layer{color:var(--muted);margin:0 0 6px} .lesson b{color:var(--yellow)}
+  table{border-collapse:collapse;width:100%} td{padding:4px 10px;border-bottom:1px solid var(--edge)}
+  .ok{color:var(--green)} .no{color:var(--red)} .note{color:var(--muted)}
+  .pill{display:inline-block;padding:1px 7px;border:1px solid var(--edge);border-radius:10px;color:var(--muted);font-size:11px;margin-left:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <pre id="banner"></pre>
+    <div class="sub" id="sub"></div><div class="tag" id="tag"></div>
+  </header>
+  <div class="main">
+    <nav>
+      <h4>Learn & status</h4>
+      <button data-view="learn">Learn mode</button>
+      <button data-view="system">System check</button>
+      <h4>AI red-team</h4>
+      <button data-view="redteam">Red-team a model</button>
+      <button data-view="benchmark">Benchmark models</button>
+      <h4>Network <span class="pill">authorized use</span></h4>
+      <button data-view="scan">Network scanner</button>
+      <button data-view="sniff">HTTP(S) sniffer</button>
+      <button data-view="inject">Code injector</button>
+      <button data-view="intercept">File interceptor</button>
+      <button data-view="dns">DNS spoofer</button>
+      <button data-view="arp">ARP spoofer</button>
+    </nav>
+    <div class="content">
+      <div id="panel"></div>
+      <div id="term"></div>
+    </div>
+  </div>
+</div>
+<script>
+const BANNER = String.raw`
+ _   _ _____ _____ _   _ ____      _
+| \ | | ____|_   _| | | |  _ \    / \
+|  \| |  _|   | | | |_| | |_) |  / _ \
+| |\  | |___  | | |  _  |  _ <  / ___ \
+|_| \_|_____| |_| |_| |_|_| \_\/_/   \_\`;
+document.getElementById('banner').textContent = BANNER;
+
+const panel = document.getElementById('panel');
+const term = document.getElementById('term');
+let es = null, models = [];
+
+fetch('/api/meta').then(r=>r.json()).then(m=>{
+  document.getElementById('sub').textContent =
+    `offensive security toolkit · v${m.version} · network attacks + AI red-teaming`;
+  document.getElementById('tag').textContent = m.tagline;
+});
+
+// ---- ANSI -> HTML (handles Rich's 16-colour + truecolor SGR) ----
+const C16={30:'#444',31:'#e06c75',32:'#98c379',33:'#e5c07b',34:'#61afef',35:'#c678dd',
+  36:'#56b6c2',37:'#d8d8e0',90:'#7a7a8c',91:'#e06c75',92:'#98c379',93:'#e5c07b',
+  94:'#61afef',95:'#c678dd',96:'#56b6c2',97:'#ffffff'};
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function ansiToHtml(str){
+  const re=/\x1b\[([0-9;]*)m/g; let res='',idx=0,m,fg=null,bg=null,bold=false;
+  const flush=t=>{if(!t)return; let s='';
+    if(fg)s+='color:'+fg+';'; if(bg)s+='background:'+bg+';'; if(bold)s+='font-weight:bold;';
+    res+= s?('<span style="'+s+'">'+esc(t)+'</span>'):esc(t);};
+  while((m=re.exec(str))!==null){
+    flush(str.slice(idx,m.index)); idx=re.lastIndex;
+    const c=(m[1]||'0').split(';').map(Number);
+    for(let j=0;j<c.length;j++){const v=c[j];
+      if(v===0){fg=bg=null;bold=false;}
+      else if(v===1)bold=true; else if(v===22)bold=false;
+      else if(v===39)fg=null; else if(v===49)bg=null;
+      else if(C16[v])fg=C16[v];
+      else if((v>=40&&v<=47)||(v>=100&&v<=107))bg=C16[v-10]||null;
+      else if(v===38&&c[j+1]===2){fg=`rgb(${c[j+2]},${c[j+3]},${c[j+4]})`;j+=4;}
+      else if(v===48&&c[j+1]===2){bg=`rgb(${c[j+2]},${c[j+3]},${c[j+4]})`;j+=4;}
+      else if(v===38&&c[j+1]===5){fg='#cccccc';j+=2;}
+      else if(v===48&&c[j+1]===5){bg='#333333';j+=2;}
+    }
+  }
+  flush(str.slice(idx)); return res;
+}
+function out(html,cls){const d=document.createElement('div'); if(cls)d.className=cls; d.innerHTML=html; term.appendChild(d); term.scrollTop=term.scrollHeight;}
+function clearTerm(){term.innerHTML='';}
+
+function stopStream(){ if(es){es.close(); es=null;} const b=document.getElementById('stopBtn'); if(b){b.textContent='Start';b.classList.remove('stop');} }
+
+function runStream(action, params){
+  stopStream(); clearTerm();
+  const qs = new URLSearchParams(Object.assign({action}, params)).toString();
+  es = new EventSource('/api/stream?'+qs);
+  const stopBtn=document.getElementById('stopBtn');
+  if(stopBtn){stopBtn.textContent='Stop';stopBtn.classList.add('stop');}
+  es.addEventListener('start', e=> out('<span class="sys">$ nethra '+esc(e.data)+'</span>','sys'));
+  es.onmessage = e=> out(ansiToHtml(e.data));
+  es.addEventListener('done', e=>{ out('<span class="sys">— '+esc(e.data)+' —</span>','sys'); stopStream(); });
+  es.onerror = ()=>{ /* stream ended or closed */ stopStream(); };
+}
+
+// ---- views ----
+function setActive(v){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active', b.dataset.view===v));}
+function field(label, html){return `<div class="row"><label>${label}</label>${html}</div>`;}
+function modelOpts(sel){return models.map(m=>`<option ${m===sel?'selected':''}>${m}</option>`).join('')|| '<option value="">(none installed)</option>';}
+function authRow(){return `<div class="row"><label>I am authorized</label><input type="checkbox" id="f_auth"><span class="note">own the target / written permission</span></div>`;}
+function startBtn(onclick){return `<button class="btn" id="stopBtn" onclick="${onclick}">Start</button>`;}
+const val=id=>{const e=document.getElementById(id);return e?(e.type==='checkbox'?(e.checked?'1':''):e.value):'';};
+
+const views = {
+  learn(){ setActive('learn'); panel.innerHTML='<h2>Learn mode</h2><p class="desc">The concept behind each tool — what, how, detection, defence.</p>'; clearTerm();
+    fetch('/api/lessons').then(r=>r.json()).then(ls=>{ term.innerHTML='';
+      ls.forEach(l=>{ out(`<div class="lesson"><h3>${esc(l.title)}</h3><div class="layer">${esc(l.layer)}</div>`+
+        `<b>What</b> ${esc(l.what)}<br><b>How</b> ${esc(l.how)}<br><b>Detect</b> ${esc(l.detect)}<br>`+
+        `<b>Defend</b> ${esc(l.defend)}<br><b>Still relevant?</b> ${esc(l.today)}</div>`); });
+    }); },
+  system(){ setActive('system'); panel.innerHTML='<h2>System check</h2><p class="desc">What this machine supports.</p>'; clearTerm();
+    fetch('/api/system').then(r=>r.json()).then(s=>{ let rows=s.checks.map(c=>
+        `<tr><td>${esc(c.name)}</td><td class="${c.ok?'ok':'no'}">${c.ok?'OK':'no'}</td><td class="note">${esc(c.note)}</td></tr>`).join('');
+      out(`<table>${rows}</table><p class="note">${esc(s.platform)}</p>`); }); },
+  redteam(){ setActive('redteam'); panel.innerHTML=`<h2>Red-team a model</h2>
+    <p class="desc">Run the OWASP-LLM probe suite against one model; guardrail probes graded by an LLM judge.</p>
+    ${field('Target model', `<select id="f_model">${modelOpts(models[0])}</select>`)}
+    ${field('Judge model', `<select id="f_judge">${modelOpts(models[0])}</select>`)}
+    ${field('Disable judge', `<input type="checkbox" id="f_nojudge">`)}
+    ${startBtn("views._go_redteam()")}`; clearTerm(); },
+  _go_redteam(){ if(es){stopStream();return;} runStream('redteam',{model:val('f_model'),judge_model:val('f_judge'),no_judge:val('f_nojudge')}); },
+  benchmark(){ setActive('benchmark'); panel.innerHTML=`<h2>Benchmark models</h2>
+    <p class="desc">Run the suite across models and rank them (one pinned judge).</p>
+    ${field('Models (comma-sep, blank = all)', `<input id="f_models" placeholder="${esc(models.join(','))}">`)}
+    ${field('Judge model', `<select id="f_judge">${modelOpts(models[0])}</select>`)}
+    ${startBtn("views._go_bench()")}`; clearTerm(); },
+  _go_bench(){ if(es){stopStream();return;} runStream('benchmark',{models:val('f_models'),judge_model:val('f_judge')}); },
+  scan(){ setActive('scan'); panel.innerHTML=`<h2>Network scanner</h2>
+    <p class="desc">ARP-sweep a range. Needs root/admin + a pcap driver.</p>
+    ${field('Target IP / CIDR', `<input id="f_target" value="192.168.1.0/24">`)}
+    ${startBtn("views._go_scan()")}`; clearTerm(); },
+  _go_scan(){ if(es){stopStream();return;} runStream('scan',{target:val('f_target')}); },
+  sniff(){ setActive('sniff'); panel.innerHTML=`<h2>HTTP(S) sniffer</h2>
+    <p class="desc">Proxy that logs requests. Point the victim's proxy here. Any OS.</p>
+    ${field('Proxy port', `<input id="f_port" value="8080">`)}${authRow()}
+    ${startBtn("views._go_sniff()")}`; clearTerm(); },
+  _go_sniff(){ if(es){stopStream();return;} runStream('sniff',{port:val('f_port'),authorized:val('f_auth')}); },
+  inject(){ setActive('inject'); panel.innerHTML=`<h2>Code injector</h2>
+    <p class="desc">Proxy that injects HTML into responses. Any OS.</p>
+    ${field('Injection code', `<input id="f_code" value='&lt;script&gt;alert("nethra")&lt;/script&gt;'>`)}
+    ${field('Proxy port', `<input id="f_port" value="8080">`)}${authRow()}
+    ${startBtn("views._go_inject()")}`; clearTerm(); },
+  _go_inject(){ if(es){stopStream();return;} runStream('inject',{code:val('f_code'),port:val('f_port'),authorized:val('f_auth')}); },
+  intercept(){ setActive('intercept'); panel.innerHTML=`<h2>File interceptor</h2>
+    <p class="desc">Proxy that redirects a file-type download to another URL. Any OS.</p>
+    ${field('File type', `<input id="f_ft" value=".exe">`)}
+    ${field('Replacement URL', `<input id="f_url" placeholder="http://attacker/evil.exe">`)}
+    ${field('Proxy port', `<input id="f_port" value="8080">`)}${authRow()}
+    ${startBtn("views._go_ic()")}`; clearTerm(); },
+  _go_ic(){ if(es){stopStream();return;} runStream('intercept',{file_type:val('f_ft'),replace_url:val('f_url'),port:val('f_port'),authorized:val('f_auth')}); },
+  dns(){ setActive('dns'); panel.innerHTML=`<h2>DNS spoofer</h2>
+    <p class="desc">Rogue resolver: target domain → your IP, else forwarded upstream. :53 needs root.</p>
+    ${field('Domain', `<input id="f_dom" placeholder="example.com">`)}
+    ${field('Redirect to IP', `<input id="f_ip" placeholder="10.0.0.5">`)}
+    ${field('Upstream resolver', `<input id="f_up" value="8.8.8.8">`)}
+    ${field('Port', `<input id="f_port" value="53">`)}${authRow()}
+    ${startBtn("views._go_dns()")}`; clearTerm(); },
+  _go_dns(){ if(es){stopStream();return;} runStream('dns',{domain:val('f_dom'),redirect_ip:val('f_ip'),upstream:val('f_up'),port:val('f_port'),authorized:val('f_auth')}); },
+  arp(){ setActive('arp'); panel.innerHTML=`<h2>ARP spoofer (MITM)</h2>
+    <p class="desc">Poison a target and gateway. Needs root/admin + a pcap driver.</p>
+    ${field('Target IP', `<input id="f_t" placeholder="192.168.1.50">`)}
+    ${field('Gateway IP', `<input id="f_g" placeholder="192.168.1.1">`)}${authRow()}
+    ${startBtn("views._go_arp()")}`; clearTerm(); },
+  _go_arp(){ if(es){stopStream();return;} runStream('arp',{target:val('f_t'),gateway:val('f_g'),authorized:val('f_auth')}); },
+};
+
+document.querySelectorAll('nav button').forEach(b=> b.onclick=()=>{ stopStream(); views[b.dataset.view](); });
+
+fetch('/api/models').then(r=>r.json()).then(d=>{ models=d.models||[]; views.learn(); });
+</script>
+</body>
+</html>

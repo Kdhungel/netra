@@ -14,6 +14,11 @@ from . import __version__
 from .console import console
 
 
+_raw_priv_msg = ("[err]Permission denied opening a raw socket.[/err] ARP scan/spoof "
+                 "need root/Administrator and a packet driver (Npcap on Windows, "
+                 "libpcap on macOS/Linux). Re-run elevated, e.g. [bold]sudo nethra ...[/bold]")
+
+
 def _needs_auth(args) -> bool:
     if getattr(args, "i_am_authorized", False):
         return True
@@ -29,6 +34,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command")
 
     sub.add_parser("ui", help="Launch the interactive Rich TUI (default).")
+
+    wb = sub.add_parser("web", help="Launch the local web app (terminal-styled GUI).")
+    wb.add_argument("--host", default="127.0.0.1")
+    wb.add_argument("--port", type=int, default=8700)
 
     sc = sub.add_parser("scan", help="ARP-scan a network.")
     sc.add_argument("target", help="IP or CIDR, e.g. 192.168.1.0/24")
@@ -106,9 +115,25 @@ def main(argv: list[str] | None = None) -> int:
         launch()
         return 0
 
+    if cmd == "web":
+        try:
+            from .web.app import serve
+        except ImportError:
+            console.print('[err]Web deps missing. Install: pip install -e ".[web]"[/err]')
+            return 1
+        serve(host=args.host, port=args.port)
+        return 0
+
     if cmd == "scan":
         from .tools import scanner
-        scanner.print_results(scanner.scan(args.target))
+        try:
+            scanner.print_results(scanner.scan(args.target))
+        except ValueError as exc:
+            console.print(f"[err]{exc}[/err]")
+            return 2
+        except Exception:  # scapy raises various types when it lacks raw-socket access
+            console.print(_raw_priv_msg)
+            return 1
         return 0
 
     if cmd == "sniff":
@@ -122,7 +147,11 @@ def main(argv: list[str] | None = None) -> int:
         if not _needs_auth(args):
             return 2
         from .tools import arp_spoof
-        arp_spoof.run(args.target, args.gateway)
+        try:
+            arp_spoof.run(args.target, args.gateway)
+        except Exception:  # scapy raises various types when it lacks raw-socket access
+            console.print(_raw_priv_msg)
+            return 1
         return 0
 
     if cmd == "inject":

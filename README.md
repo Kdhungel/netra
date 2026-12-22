@@ -81,6 +81,7 @@ Optional extras:
 ```bash
 pip install -e ".[mitm]"    # mitmproxy + dnslib — the cross-platform MITM tools
 pip install -e ".[ai]"      # AI features (just `requests`; the client itself is stdlib-only)
+pip install -e ".[web]"     # FastAPI + uvicorn, for the `nethra web` app
 pip install -e ".[dev]"     # pytest, for running the test suite
 ```
 
@@ -95,11 +96,16 @@ ollama pull llama3.2        # or any model: qwen3, mistral, phi, ...
 
 ## Usage
 
-Launch the interactive UI:
+Two front-ends over the same engine — a terminal UI and a local web app:
 
 ```bash
-nethra            # or: python -m nethra
+nethra                      # interactive Rich TUI (or: python -m nethra)
+nethra web                  # local web app at http://127.0.0.1:8700 (needs .[web])
 ```
+
+The web app is a terminal-styled page that runs the same commands and streams
+their output live (Server-Sent Events). Nothing is duplicated — the terminal and
+the app drive the identical CLI.
 
 Headless examples:
 
@@ -208,6 +214,7 @@ nethra/
 │   ├── tools/            # scanner, arp_spoof (Scapy); proxy, dns_spoof (mitmproxy/dnslib)
 │   ├── learn/            # offline lesson content
 │   └── ai/               # ollama_client, redteam engine, judge
+│   └── web/              # FastAPI app + terminal-styled page (nethra web)
 ├── tests/                # pytest suite (no network/model needed)
 ├── docs/                 # work log, decision record, notes
 ├── pyproject.toml        # packaging + entry point (src layout)
