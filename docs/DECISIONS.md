@@ -59,6 +59,21 @@ me doesn't re-litigate it. Format: **Decision → Why → Status.**
 - **Status:** Settled (2026-12-22). Validated live: GB-01 correctly flagged
   VULNERABLE where the heuristic would have passed it.
 
+### D-013 · Netra runs the methodology, as a phase orchestrator
+- **Decision:** Add `netra assess <target>` that executes the standard assessment
+  flow — recon → enumeration → vulnerability analysis → reporting — by *composing*
+  the individual tools (port scan, exposure scan, CVE lookup) rather than making
+  them stand alone. Each tool becomes a phase; the output is one graded report.
+  A parallel AI-model flow (red-team suite → fuzz → report) uses the same shape.
+- **Why:** A pentester is defined by the *methodology*, not a pile of utilities.
+  Orchestration is what turns "I wrote some scanners" into "I built an assessment
+  engine" — the stronger portfolio story, and genuinely more useful ("point and
+  assess").
+- **Boundary:** The orchestrator stays at **detection + reporting** — it never
+  auto-weaponises an exploit — and runs only against authorized targets. That line
+  is what keeps an autonomous-feeling tool safe and defensible.
+- **Status:** Settled (2026-12-22); software/web flow shipped, AI flow next.
+
 ### D-012 · The exposure scanner is strictly blackbox and defensive
 - **Decision:** `netra expose` only sends HTTP(S) requests to a target the operator
   owns and analyses what the server *discloses* — versions, headers, TLS, leaks. It

@@ -112,6 +112,24 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("--model", default=None, help="Ollama model for the advisor.")
     ex.add_argument("--i-am-authorized", action="store_true")
 
+    pt = sub.add_parser("ports", help="TCP connect-scan a host you own (no root needed).")
+    pt.add_argument("host", help="Hostname or IP")
+    pt.add_argument("--ports", default="top", help="e.g. top | 1-1024 | 22,80,443")
+    pt.add_argument("--timeout", type=float, default=1.0)
+    pt.add_argument("--report", default=None, help="Write a Markdown report to this path.")
+    pt.add_argument("--i-am-authorized", action="store_true")
+
+    asz = sub.add_parser("assess",
+                         help="Run the full assessment methodology against a target you own.")
+    asz.add_argument("target", help="URL or host (software), or an Ollama model name (AI).")
+    asz.add_argument("--ports", default="top", help="Port spec for the recon phase.")
+    asz.add_argument("--timeout", type=float, default=2.0)
+    asz.add_argument("--no-cve", action="store_true", help="Skip the online CVE lookup.")
+    asz.add_argument("--advice", action="store_true", help="Add an AI remediation plan.")
+    asz.add_argument("--model", default=None, help="Ollama model for the advisor.")
+    asz.add_argument("--report", default=None, help="Write a Markdown report to this path.")
+    asz.add_argument("--i-am-authorized", action="store_true")
+
     return p
 
 
@@ -288,6 +306,58 @@ def main(argv: list[str] | None = None) -> int:
                 fh.write(expose.to_markdown(report))
             console.print(f"[ok]Report written to {args.report}[/ok]")
         return 1 if report.error else 0
+
+    if cmd == "ports":
+        if not _needs_auth(args):
+            return 2
+        from .tools import ports
+        try:
+            plist = ports.parse_ports(args.ports)
+        except ValueError as exc:
+            console.print(f"[err]{exc}[/err]")
+            return 2
+        console.print(f"[muted]Scanning {len(plist)} port(s) on {args.host} …[/muted]")
+        results = ports.scan_host(args.host, plist, timeout=args.timeout)
+        ports.print_results(args.host, results, console)
+        if args.report:
+            with open(args.report, "w") as fh:
+                fh.write(ports.to_markdown(args.host, results))
+            console.print(f"[ok]Report written to {args.report}[/ok]")
+        return 0
+
+    if cmd == "assess":
+        if not _needs_auth(args):
+            return 2
+        from . import assess
+        from .tools import expose
+
+        kind = assess.classify_target(args.target)
+        if kind == "ai":
+            console.print("[warn]AI-model assessment is the next increment.[/warn] "
+                          "For now use [bold]netra redteam[/bold] / [bold]netra fuzz[/bold].")
+            return 0
+
+        cve_lookup = None if args.no_cve else expose.nvd_cve_lookup
+        advisor = None
+        if args.advice:
+            from .ai.ollama_client import OllamaClient
+            client = OllamaClient()
+            if client.is_available():
+                advisor = assess.build_advisor(client, args.model)
+            else:
+                console.print("[warn]Ollama not reachable — skipping the AI advisor.[/warn]")
+
+        report = assess.run_software_assess(
+            args.target, ports_spec=args.ports, timeout=args.timeout,
+            cve_lookup=cve_lookup, advisor=advisor,
+            on_event=lambda phase, msg: console.print(f"[muted]· {phase}: {msg}[/muted]"))
+        console.print()
+        assess.print_report(report, console)
+        if args.report:
+            with open(args.report, "w") as fh:
+                fh.write(assess.to_markdown(report))
+            console.print(f"[ok]Report written to {args.report}[/ok]")
+        return 0
 
     return 0
 

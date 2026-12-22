@@ -382,3 +382,74 @@ def test_run_expose_uses_injected_lookup(monkeypatch):
     assert ("nginx", "1.18.0") in calls and ("php", "8.1.2") in calls
     assert any(c.id == "CVE-2024-9999" for c in report.cves)
     assert report.grade in {"F", "D", "C", "B"}  # has findings, so not a clean A
+
+
+# ---- port scanner (pure parsing) ----------------------------------------
+from netra.tools import ports  # noqa: E402
+
+
+def test_parse_ports_forms():
+    assert ports.parse_ports("22,80,443") == [22, 80, 443]
+    assert ports.parse_ports("1-3") == [1, 2, 3]
+    assert ports.parse_ports("top") == sorted(ports.COMMON_PORTS)
+    with pytest.raises(ValueError):
+        ports.parse_ports("nope")
+
+
+def test_guess_service_and_banner_product():
+    assert ports.guess_service(22) == "ssh"
+    assert ports.guess_service(49999) == "unknown"
+    assert ports.banner_product("SSH-2.0-OpenSSH_8.9p1 Ubuntu-3") == ("openssh", "8.9p1")
+    http = "HTTP/1.1 200 OK\r\nServer: nginx/1.18.0\r\n"
+    assert ports.banner_product(http) == ("nginx", "1.18.0")
+    assert ports.banner_product("") is None
+
+
+def test_products_dedupes_versioned_only():
+    rs = [ports.PortResult(22, "open", "ssh", "", "openssh", "8.9p1"),
+          ports.PortResult(3306, "open", "mysql", "", "", ""),       # no version -> dropped
+          ports.PortResult(80, "open", "http", "", "openssh", "8.9p1")]  # dup
+    assert ports.products(rs) == [("openssh", "8.9p1")]
+    assert ports.PortResult(3306, "open", "mysql").sensitive is True
+
+
+# ---- assessment orchestrator --------------------------------------------
+from netra import assess  # noqa: E402
+
+
+def test_assess_software_chains_phases(monkeypatch):
+    def fake_scan(host, plist, **kw):
+        return [ports.PortResult(22, "open", "ssh", "SSH-2.0-OpenSSH_8.9p1",
+                                 "openssh", "8.9p1"),
+                ports.PortResult(3306, "open", "mysql", "", "", "")]
+    monkeypatch.setattr(assess.ports, "scan_host", fake_scan)
+
+    def fake_fetch(url, timeout=10):
+        return 200, {"server": "nginx/1.18.0"}, [("Server", "nginx/1.18.0")], "<html></html>", url
+    monkeypatch.setattr(assess.expose, "fetch", fake_fetch)
+
+    seen = []
+
+    def fake_cve(n, v):
+        seen.append((n, v))
+        return [expose.CVE("CVE-2024-X", "high", "example")]
+
+    rep = assess.run_software_assess("http://ex.test", cve_lookup=fake_cve, timeout=1)
+    assert rep.target_type == "software"
+    # products gathered from BOTH recon (openssh) and web (nginx)
+    assert ("openssh", "8.9p1") in rep.products
+    assert ("nginx", "1.18.0") in rep.products
+    # the exposed MySQL is flagged in the recon phase
+    assert any("mysql" in f.title.lower() for f in rep.phases[0].findings)
+    # vuln phase ran a CVE lookup over the discovered products
+    assert ("openssh", "8.9p1") in seen
+    assert any(c.id == "CVE-2024-X" for c in rep.cves)
+    # the standard phases are present (recon, web, vuln, report)
+    assert len(rep.phases) >= 4
+    assert rep.grade in {"F", "D", "C", "B"}
+
+
+def test_classify_target():
+    assert assess.classify_target("https://x.test") == "software"
+    assert assess.classify_target("qwen3:8b", installed_models=["qwen3:8b"]) == "ai"
+    assert assess.classify_target("10.0.0.5") == "software"

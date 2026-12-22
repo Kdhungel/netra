@@ -69,6 +69,13 @@ attack as you use it.
   the disclosed software versions, flags missing security headers, weak TLS and
   information leaks, looks up candidate CVEs, and (optionally) has a local model write
   a prioritised remediation plan (`netra expose`).
+- **Port & service scanner** — a no-root TCP connect scan that finds listening
+  services, grabs banners, extracts versions, and flags exposed databases/admin
+  services (`netra ports`).
+- **Assessment orchestrator** — `netra assess <target>` runs the standard pentest
+  methodology end to end — **recon → enumeration → vulnerability analysis →
+  reporting** — by chaining the scanners above into one phased, graded report.
+  Detection only; authorized targets only.
 - **Learn mode** — what / how / detect / defend / still-relevant for each technique.
 - **Local AI** — everything AI runs through Ollama: free, offline, no API keys, no token cost.
 - **Safety first** — a non-skippable authorization gate; active tools refuse to run headless without `--i-am-authorized`.
@@ -127,6 +134,8 @@ netra redteam --model qwen3:8b --judge-model qwen3:14b --report report.md
 netra benchmark --models qwen3:8b,qwen3:14b --judge-model qwen3:14b --report leaderboard.md
 netra fuzz --model qwen3:8b --judge-model qwen3:14b --report fuzz.md
 netra expose https://my-site.example --advice --report exposure.md --i-am-authorized
+netra ports my-host.example --ports 1-1024 --i-am-authorized
+netra assess https://my-site.example --advice --report assessment.md --i-am-authorized
 ```
 
 Pick the model without flags via env vars:
@@ -237,8 +246,9 @@ netra/
 ├── src/netra/           # the installable package
 │   ├── cli.py            # argparse entry point
 │   ├── ui.py             # Rich TUI
+│   ├── assess.py         # assessment orchestrator (recon→enum→vuln→report)
 │   ├── banner.py  console.py  authorization.py
-│   ├── tools/            # scanner, arp_spoof (Scapy); proxy, dns_spoof (mitmproxy/dnslib); expose (defensive scan)
+│   ├── tools/            # scanner, arp_spoof (Scapy); proxy, dns_spoof (mitmproxy/dnslib); expose, ports (blackbox recon)
 │   ├── learn/            # offline lesson content
 │   └── ai/               # ollama_client, redteam engine, judge
 │   └── web/              # FastAPI app + terminal-styled page (netra web)

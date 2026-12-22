@@ -6,6 +6,24 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 
 ---
 
+## 2026-12-22 — Assessment orchestrator + port scanner (methodology engine)
+
+- Goal: make Netra *run the methodology*, not just hold tools. New
+  `netra assess <target>` walks the standard phases — **recon → enumeration →
+  vulnerability analysis → reporting** — and returns one unified, graded report.
+- Added `tools/ports.py` + `netra ports`: a no-root TCP **connect** scan (any OS)
+  that finds services, grabs banners, extracts versions (OpenSSH, HTTP `Server`),
+  and flags exposed DBs/admin services. Versions feed the CVE lookup.
+- Added `assess.py`: for a software/web target it chains the port scan (recon) and
+  `expose` (web surface) and then does a single consolidated CVE pass over every
+  version either phase found, optionally finishing with a local-model plan.
+- Detection only, authorized-gated. The AI-model assessment (red-team suite →
+  fuzz → report) is the parallel flow and plugs into the same phase/report shape —
+  wired next.
+- Tests: 39 → **44 passing** (port-spec/banner/service parsers, orchestrator phase
+  chaining with injected scan+fetch+CVE). Verified live against the local app:
+  all four phases ran and produced a graded report. See [DECISIONS.md](DECISIONS.md) → D-013.
+
 ## 2026-12-22 — Exposure scanner (defensive pivot)
 
 - Added `tools/expose.py` + `netra expose <url>`: a **blackbox, external**

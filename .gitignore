@@ -17,7 +17,7 @@ env/
 htmlcov/
 
 # --- Netra runtime output ---
-netra-redteam-report.md
+netra-*.md
 *-report.md
 
 # --- OS / editor cruft ---
