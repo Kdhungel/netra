@@ -15,7 +15,7 @@ from rich.text import Text
 from .console import console
 
 NOTICE = (
-    "nethra performs real network attacks (ARP/DNS spoofing, packet "
+    "netra performs real network attacks (ARP/DNS spoofing, packet "
     "interception, traffic injection).\n\n"
     "Running these against networks, systems or people without explicit, "
     "written authorization is [err]illegal[/err] in most jurisdictions and "

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nethra</title>
+<title>Netra</title>
 <style>
   :root{
     --bg:#0b0b0f; --panel:#121219; --edge:#2a2a3a; --fg:#d8d8e0; --muted:#7a7a8c;
@@ -129,7 +129,7 @@ function runStream(action, params){
   es = new EventSource('/api/stream?'+qs);
   const stopBtn=document.getElementById('stopBtn');
   if(stopBtn){stopBtn.textContent='Stop';stopBtn.classList.add('stop');}
-  es.addEventListener('start', e=> out('<span class="sys">$ nethra '+esc(e.data)+'</span>','sys'));
+  es.addEventListener('start', e=> out('<span class="sys">$ netra '+esc(e.data)+'</span>','sys'));
   es.onmessage = e=> out(ansiToHtml(e.data));
   es.addEventListener('done', e=>{ out('<span class="sys">— '+esc(e.data)+' —</span>','sys'); stopStream(); });
   es.onerror = ()=>{ /* stream ended or closed */ stopStream(); };
@@ -179,7 +179,7 @@ const views = {
   _go_sniff(){ if(es){stopStream();return;} runStream('sniff',{port:val('f_port'),authorized:val('f_auth')}); },
   inject(){ setActive('inject'); panel.innerHTML=`<h2>Code injector</h2>
     <p class="desc">Proxy that injects HTML into responses. Any OS.</p>
-    ${field('Injection code', `<input id="f_code" value='&lt;script&gt;alert("nethra")&lt;/script&gt;'>`)}
+    ${field('Injection code', `<input id="f_code" value='&lt;script&gt;alert("netra")&lt;/script&gt;'>`)}
     ${field('Proxy port', `<input id="f_port" value="8080">`)}${authRow()}
     ${startBtn("views._go_inject()")}`; clearTerm(); },
   _go_inject(){ if(es){stopStream();return;} runStream('inject',{code:val('f_code'),port:val('f_port'),authorized:val('f_auth')}); },

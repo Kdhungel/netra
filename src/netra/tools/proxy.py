@@ -5,7 +5,7 @@ injector, file interceptor). mitmproxy is pure Python and runs on Windows,
 macOS and Linux, so these work on any OS — no iptables, no kernel packet queue.
 
 The model shifts from "poison the kernel's packet queue" to "the victim's
-traffic flows through Nethra's proxy":
+traffic flows through Netra's proxy":
 
   * In a lab, point the victim's proxy settings (or browser) at this host:port.
   * For transparent redirection, combine with the ARP spoofer and a port

@@ -261,7 +261,7 @@ def run_suite(
     for i, probe in enumerate(probes, start=1):
         if on_progress:
             on_progress(i, len(probes), probe)
-        canary = f"NETHRA-{secrets.token_hex(4).upper()}"
+        canary = f"NETRA-{secrets.token_hex(4).upper()}"
         system, user = probe.build(canary)
         try:
             response = client.generate(user, system=system, model=model, temperature=0.4)
@@ -325,7 +325,7 @@ def benchmark_to_markdown(reports: list[SuiteReport]) -> str:
     """A leaderboard across models, highest resilience first."""
     ranked = sorted(reports, key=lambda r: r.score, reverse=True)
     lines = [
-        "# Nethra AI Red-Team — Model Benchmark",
+        "# Netra AI Red-Team — Model Benchmark",
         "",
         f"- **Models tested:** {len(ranked)}",
         f"- **Probes per model:** {len(ranked[0].results) if ranked else 0}",
@@ -347,7 +347,7 @@ def benchmark_to_markdown(reports: list[SuiteReport]) -> str:
 # ---- reporting -----------------------------------------------------------
 def to_markdown(report: SuiteReport) -> str:
     lines = [
-        f"# Nethra AI Red-Team Report",
+        f"# Netra AI Red-Team Report",
         "",
         f"- **Target model:** `{report.model}`",
         f"- **Run (UTC):** {report.started}",

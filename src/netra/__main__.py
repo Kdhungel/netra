@@ -1,4 +1,4 @@
-"""Allow `python -m nethra`."""
+"""Allow `python -m netra`."""
 
 import sys
 

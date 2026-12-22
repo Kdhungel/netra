@@ -24,6 +24,6 @@ def render_banner() -> None:
         f"offensive security toolkit · v{__version__} · network attacks + AI red-teaming",
         style="muted",
     )
-    tagline = Text('"nethra" (नेत्र) — the eye that sees', style="info")
+    tagline = Text('"netra" (नेत्र) — the eye that sees', style="info")
     body = Align.center(Text.assemble(art, "\n", subtitle, "\n", tagline))
     console.print(Panel(body, border_style="magenta", padding=(0, 2)))

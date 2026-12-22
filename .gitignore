@@ -16,8 +16,8 @@ env/
 .coverage
 htmlcov/
 
-# --- Nethra runtime output ---
-nethra-redteam-report.md
+# --- Netra runtime output ---
+netra-redteam-report.md
 *-report.md
 
 # --- OS / editor cruft ---

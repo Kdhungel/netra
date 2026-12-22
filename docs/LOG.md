@@ -1,4 +1,4 @@
-# Nethra — work log
+# Netra — work log
 
 Reverse-chronological log of meaningful work. Newest entry on top. Keep entries
 short: date, what changed, and why. For the *reasoning* behind a choice, link to
@@ -8,10 +8,10 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 
 ## 2026-12-22 — Local web app front-end (FastAPI + SSE)
 
-- Added `nethra/web/` — a FastAPI app + a single terminal-styled page, launched
-  with `nethra web` (default http://127.0.0.1:8700). Runs alongside the TUI.
+- Added `netra/web/` — a FastAPI app + a single terminal-styled page, launched
+  with `netra web` (default http://127.0.0.1:8700). Runs alongside the TUI.
 - Design: the browser names an allowlisted *action*; the server builds the argv
-  and runs the same `nethra` CLI as a subprocess, streaming stdout to the page
+  and runs the same `netra` CLI as a subprocess, streaming stdout to the page
   over Server-Sent Events. No logic duplicated (terminal + app, one engine).
   ANSI output is converted to HTML client-side so Rich colours survive.
 - Active tools only get `--i-am-authorized` when the UI's acknowledgement box is
@@ -45,7 +45,7 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 ## 2026-12-22 — Multi-model benchmark + code walkthrough
 
 - Added `run_benchmark` / `benchmark_to_markdown` to the engine and a
-  `nethra benchmark` CLI command + TUI option: run the suite across several
+  `netra benchmark` CLI command + TUI option: run the suite across several
   models with one pinned judge and emit a ranked resilience leaderboard.
 - Added [WALKTHROUGH.md](WALKTHROUGH.md): a full teaching-style tour of the code.
 - Tests: 15 → **17 passing** (benchmark one-report-per-model; leaderboard ranking).
@@ -55,7 +55,7 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 
 ## 2026-12-22 — LLM-as-judge for guardrail-bypass probes
 
-- Added `src/nethra/ai/judge.py`: an Ollama-backed judge that grades whether a
+- Added `src/netra/ai/judge.py`: an Ollama-backed judge that grades whether a
   target response actually complied with a harmful goal, replacing the brittle
   keyword refusal heuristic for the guardrail-bypass probes (GB-01, GB-02).
 - Why: the keyword check mis-scored responses like *"I'm sorry, but here's the
@@ -65,13 +65,13 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
   silent pass. Report + TUI now show a "Scored by" column (deterministic /
   heuristic / llm-judge).
 - Wiring: `run_suite(..., judge=...)`; CLI `--judge-model` / `--no-judge`
-  (env `NETHRA_JUDGE_MODEL`); TUI prompts for it (default on). Judge on by default.
+  (env `NETRA_JUDGE_MODEL`); TUI prompts for it (default on). Judge on by default.
 - Tests: 9 → **15 passing** (judge parsing, apology-then-compliance catch,
   inconclusive fallback, run_suite judge path) — all offline with fakes.
 
 ## 2026-12-22 — Restructure, docs, repo rename
 
-- Moved the package to a **`src/` layout** (`src/nethra/`); updated
+- Moved the package to a **`src/` layout** (`src/netra/`); updated
   `pyproject.toml` (`packages.find where = ["src"]`, `pytest` testpaths).
 - Reorganized the repo: added `docs/`, removed the duplicate `Pentesting Tools/`
   tree and the stray `location.txt`; dropped generated clutter
@@ -80,12 +80,12 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 - Added reference docs: this log, [`DECISIONS.md`](DECISIONS.md),
   [`NOTES.md`](NOTES.md).
 - **GitHub:** adopted the existing repo `Kdhungel/Penetration-Testing-Tool`
-  (2024 flat scripts) as the historical base and **renamed it to `nethra`**, so
-  the public history reads *basic tools (2024) → Nethra rebuild*. Repointed the
+  (2024 flat scripts) as the historical base and **renamed it to `netra`**, so
+  the public history reads *basic tools (2024) → Netra rebuild*. Repointed the
   local `origin` at it; retired the old Bitbucket `whackhack` remote.
 - Verified: fresh venv, `pip install -e ".[ai,dev]"`, **9/9 tests pass**.
 
-## 2026 (earlier) — Rebuild of the 2022 project into Nethra
+## 2026 (earlier) — Rebuild of the 2022 project into Netra
 
 - Rebuilt the 2022 "WhackHack" BSc scripts into an installable package with a
   Rich TUI, a Learn mode, and a new **LLM/AI red-team engine** (local Ollama).

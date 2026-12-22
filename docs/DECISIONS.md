@@ -1,4 +1,4 @@
-# Nethra — decision record
+# Netra — decision record
 
 Each entry is a decision that shapes the project, with the reasoning, so future
 me doesn't re-litigate it. Format: **Decision → Why → Status.**
@@ -7,7 +7,7 @@ me doesn't re-litigate it. Format: **Decision → Why → Status.**
 
 ### D-001 · Keep the AI layer on local Ollama (not a cloud API)
 - **Decision:** All AI features (red-team engine + judge) run against a local
-  Ollama model over HTTP. The model is selectable via `NETHRA_MODEL` /
+  Ollama model over HTTP. The model is selectable via `NETRA_MODEL` /
   `OLLAMA_HOST` env vars, with no code change.
 - **Why:** Free, offline, no API keys, no token cost. Pentest data often can't
   leave the network for a cloud API. The AI layer is kept pluggable so the model
@@ -33,14 +33,14 @@ me doesn't re-litigate it. Format: **Decision → Why → Status.**
 
 ### D-004 · One repo, with the 2022→rebuild history preserved
 - **Decision:** Keep a single repo whose history shows growth: the original
-  flat scripts as the base commit, the Nethra rebuild on top. No second repo.
+  flat scripts as the base commit, the Netra rebuild on top. No second repo.
 - **Why:** The progression (basic scripts → packaged, tested, AI-extended
   toolkit) is itself a portfolio asset.
 - **Status:** Settled.
 
 ### D-005 · GitHub home = the renamed existing repo
 - **Decision:** Use the existing GitHub repo `Kdhungel/Penetration-Testing-Tool`
-  (public, 2024 flat scripts) as the base and rename it to **`nethra`**, rather
+  (public, 2024 flat scripts) as the base and rename it to **`netra`**, rather
   than creating a brand-new empty repo. Local `origin` points here; the old
   Bitbucket `whackhack` remote is retired.
 - **Why:** Preserves the real 2024 starting point in the public history, which
@@ -76,21 +76,21 @@ me doesn't re-litigate it. Format: **Decision → Why → Status.**
   tools (ARP) can't be made privilege-free on any OS, so they stay on Scapy with
   the root + pcap-driver requirement documented honestly.
 - **Trade-off:** The MITM model changes from inline kernel rewriting to "victim
-  points at Nethra's proxy" (and trusts its CA for HTTPS). In exchange the tools
+  points at Netra's proxy" (and trusts its CA for HTTPS). In exchange the tools
   work everywhere and are demoable without a Linux VM. Verified live on macOS.
 - **Status:** Settled (2026-12-22).
 
 ### D-009 · Dropped the AI tutor
 - **Decision:** Removed the offline AI tutor (`ai/tutor.py`) and its menu entry.
 - **Why:** It overlapped heavily with the static Learn mode and wasn't what makes
-  Nethra distinctive (the red-team engine is). Trimming scope keeps the project
+  Netra distinctive (the red-team engine is). Trimming scope keeps the project
   focused and easier to explain.
 - **Status:** Settled (2026-12-22).
 
 ### D-006 · `src/` layout
-- **Decision:** Package lives under `src/nethra/`, installed editable
+- **Decision:** Package lives under `src/netra/`, installed editable
   (`pip install -e .`).
 - **Why:** Prevents accidental imports of the source tree instead of the
   installed package, and is the modern Python packaging default — tests import
-  `nethra` as users would.
+  `netra` as users would.
 - **Status:** Settled (2026-12-22).

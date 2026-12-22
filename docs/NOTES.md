@@ -1,4 +1,4 @@
-# Nethra — notes & reference
+# Netra — notes & reference
 
 Freeform reference: how to run things, the roadmap, and gotchas. For dated
 history see [`LOG.md`](LOG.md); for *why* a choice was made see
@@ -11,8 +11,8 @@ history see [`LOG.md`](LOG.md); for *why* a choice was made see
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[ai,dev]"
-python -m nethra          # menu: 3 = AI red-team, 1 = Learn, 5 = system check
-pytest                    # 9/9 should pass
+python -m netra          # TUI; or `netra web` for the browser app
+pytest                    # 27 passing
 ```
 
 AI side needs a local Ollama:
@@ -20,7 +20,7 @@ AI side needs a local Ollama:
 ```bash
 ollama serve
 ollama pull qwen3:8b
-export NETHRA_MODEL=qwen3:8b      # optional; picks model without a flag
+export NETRA_MODEL=qwen3:8b      # optional; picks model without a flag
 ```
 
 ## Roadmap (next builds, in order of portfolio value)
@@ -34,17 +34,17 @@ export NETHRA_MODEL=qwen3:8b      # optional; picks model without a flag
 ## Gotchas / lessons
 
 - **Rename the project folder only when no editor/tool has it open.** A tool
-  anchored to the old path (`whackhack` → `nethra`) gets stranded. Order: close
-  it → rename → reopen.
-- NFQUEUE-based MITM tools (DNS spoof, code injector, file interceptor) are
-  **Linux only** and need root + `iptables`. Use a Kali VM. `System check` in the
-  menu reports what the current machine supports.
+  anchored to the old path gets stranded. Order: close it → rename → reopen.
+- The HTTP(S) tools (sniffer, injector, interceptor) run as a **mitmproxy**
+  proxy and the DNS spoofer is a **dnslib** resolver — all cross-platform. The
+  ARP scanner/spoofer use Scapy and need root + a pcap driver. `System check`
+  reports what the current machine supports.
 - Active tools refuse to run headless without `--i-am-authorized`; the TUI shows
   a non-skippable authorization gate before any active module.
 
 ## Repo / remote facts
 
-- GitHub: `Kdhungel/nethra` (renamed from `Penetration-Testing-Tool`), public,
+- GitHub: `Kdhungel/netra` (renamed from `Penetration-Testing-Tool`), public,
   default branch `main`.
-- The 2024 flat-scripts commit is the repo root; the Nethra rebuild sits on top.
+- The 2024 flat-scripts commit is the repo root; the Netra rebuild sits on top.
 - Old Bitbucket `whackhack` remote is retired (not used anymore).

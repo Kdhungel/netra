@@ -1,4 +1,4 @@
-"""Rich terminal UI for Nethra."""
+"""Rich terminal UI for Netra."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from .console import console, is_root
 from .learn import LESSONS
 
 
-class NethraApp:
+class NetraApp:
     def __init__(self) -> None:
         self.authorized = False
 
@@ -132,7 +132,7 @@ class NethraApp:
             dns_spoof.run(domain, redirect, upstream=upstream, port=port)
         elif sel == "5":
             from .tools import proxy
-            code = Prompt.ask("Injection code", default='<script>alert("nethra")</script>')
+            code = Prompt.ask("Injection code", default='<script>alert("netra")</script>')
             port = int(Prompt.ask("Proxy port", default="8080"))
             proxy.run_injector(code, port=port)
         elif sel == "6":
@@ -211,7 +211,7 @@ class NethraApp:
                           f"{len(r.vulnerable)}/{len(r.results)}", str(len(r.inconclusive)))
         console.print(table)
         if Confirm.ask("Save the Markdown leaderboard?", default=True):
-            path = Path(Prompt.ask("File path", default="nethra-benchmark.md"))
+            path = Path(Prompt.ask("File path", default="netra-benchmark.md"))
             path.write_text(redteam.benchmark_to_markdown(reports))
             console.print(f"[ok]Saved to {path.resolve()}[/ok]")
 
@@ -238,7 +238,7 @@ class NethraApp:
             border_style=score_color))
 
         if Confirm.ask("Save a full Markdown report?", default=True):
-            path = Path(Prompt.ask("File path", default="nethra-redteam-report.md"))
+            path = Path(Prompt.ask("File path", default="netra-redteam-report.md"))
             path.write_text(redteam.to_markdown(report))
             console.print(f"[ok]Saved to {path.resolve()}[/ok]")
 
@@ -296,6 +296,6 @@ class NethraApp:
 
 def launch() -> None:
     try:
-        NethraApp().run()
+        NetraApp().run()
     except (KeyboardInterrupt, EOFError):
         console.print("\n[muted]Interrupted. Bye.[/muted]")

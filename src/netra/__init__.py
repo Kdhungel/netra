@@ -1,11 +1,11 @@
-"""nethra — a learn-by-doing network security toolkit.
+"""netra — a learn-by-doing network security toolkit.
 
 A Rich terminal UI over a set of classic network-security techniques
 (scanning, sniffing, ARP/DNS spoofing, HTTP injection), paired with a
 built-in "Learn" mode.
 
 Built for lab use and education only. See the authorized-use notice in
-``nethra.authorization`` and the project README.
+``netra.authorization`` and the project README.
 """
 
 __version__ = "1.0.0"

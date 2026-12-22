@@ -39,7 +39,7 @@ def _auth(params) -> list[str]:
 
 
 def _build_argv(action: str, params: dict) -> list[str]:
-    """Map an allowlisted action + params to a `nethra` argv. Raises on unknown."""
+    """Map an allowlisted action + params to a `netra` argv. Raises on unknown."""
     if action == "scan":
         return ["scan", params.get("target", "").strip() or "192.168.1.0/24"]
     if action == "redteam":
@@ -63,7 +63,7 @@ def _build_argv(action: str, params: dict) -> list[str]:
     if action == "sniff":
         return ["sniff", "--port", _port(params), *_auth(params)]
     if action == "inject":
-        code = params.get("code") or '<script>alert("nethra")</script>'
+        code = params.get("code") or '<script>alert("netra")</script>'
         return ["inject", "--code", code, "--port", _port(params), *_auth(params)]
     if action == "intercept":
         ext = params.get("file_type", "").strip()
@@ -90,10 +90,10 @@ def _build_argv(action: str, params: dict) -> list[str]:
 
 
 async def _stream(argv: list[str]):
-    """Run `nethra <argv>` and yield its output as SSE events; kill on disconnect."""
+    """Run `netra <argv>` and yield its output as SSE events; kill on disconnect."""
     env = dict(os.environ, FORCE_COLOR="1", COLUMNS="100")
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "nethra", *argv,
+        sys.executable, "-m", "netra", *argv,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=env,
     )
     yield f"event: start\ndata: {' '.join(argv)}\n\n"
@@ -117,7 +117,7 @@ async def _stream(argv: list[str]):
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Nethra")
+    app = FastAPI(title="Netra")
 
     @app.get("/")
     async def index():
@@ -126,7 +126,7 @@ def create_app() -> FastAPI:
     @app.get("/api/meta")
     async def meta():
         return {"version": __version__,
-                "tagline": '"nethra" (नेत्र) — the eye that sees'}
+                "tagline": '"netra" (नेत्र) — the eye that sees'}
 
     @app.get("/api/lessons")
     async def lessons():
@@ -178,6 +178,6 @@ def serve(host: str = "127.0.0.1", port: int = 8700) -> None:
     import uvicorn
     from ..console import console
     url = f"http://{host}:{port}"
-    console.print(f"[accent]Nethra web[/accent] on [info]{url}[/info] — open it in a browser. "
+    console.print(f"[accent]Netra web[/accent] on [info]{url}[/info] — open it in a browser. "
                   f"Ctrl+C to stop.")
     uvicorn.run(create_app(), host=host, port=port, log_level="warning")

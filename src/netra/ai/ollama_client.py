@@ -1,7 +1,7 @@
 """Minimal Ollama client (standard library only).
 
 Ollama exposes a simple local HTTP API (default http://localhost:11434). We use
-``urllib`` so Nethra needs no extra pip packages for the AI features — install
+``urllib`` so Netra needs no extra pip packages for the AI features — install
 Ollama, ``ollama pull llama3.2``, and you are ready.
 """
 
@@ -14,7 +14,7 @@ import urllib.request
 from dataclasses import dataclass
 
 DEFAULT_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
-DEFAULT_MODEL = os.environ.get("NETHRA_MODEL", "llama3.2")
+DEFAULT_MODEL = os.environ.get("NETRA_MODEL", "llama3.2")
 
 
 class OllamaError(RuntimeError):

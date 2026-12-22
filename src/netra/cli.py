@@ -1,4 +1,4 @@
-"""Command-line entry point for Nethra.
+"""Command-line entry point for Netra.
 
 With no subcommand it launches the Rich TUI. Subcommands expose each tool for
 scripting and headless use. Active tools require an explicit authorization flag
@@ -16,7 +16,7 @@ from .console import console
 
 _raw_priv_msg = ("[err]Permission denied opening a raw socket.[/err] ARP scan/spoof "
                  "need root/Administrator and a packet driver (Npcap on Windows, "
-                 "libpcap on macOS/Linux). Re-run elevated, e.g. [bold]sudo nethra ...[/bold]")
+                 "libpcap on macOS/Linux). Re-run elevated, e.g. [bold]sudo netra ...[/bold]")
 
 
 def _needs_auth(args) -> bool:
@@ -29,8 +29,8 @@ def _needs_auth(args) -> bool:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="nethra", description="Nethra offensive security toolkit.")
-    p.add_argument("--version", action="version", version=f"nethra {__version__}")
+    p = argparse.ArgumentParser(prog="netra", description="Netra offensive security toolkit.")
+    p.add_argument("--version", action="version", version=f"netra {__version__}")
     sub = p.add_subparsers(dest="command")
 
     sub.add_parser("ui", help="Launch the interactive Rich TUI (default).")
@@ -53,7 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
     ar.add_argument("--i-am-authorized", action="store_true")
 
     inj = sub.add_parser("inject", help="Inject HTML into HTTP responses via the proxy.")
-    inj.add_argument("--code", default='<script>alert("nethra")</script>')
+    inj.add_argument("--code", default='<script>alert("netra")</script>')
     inj.add_argument("--host", default="0.0.0.0")
     inj.add_argument("--port", type=int, default=8080)
     inj.add_argument("--i-am-authorized", action="store_true")
@@ -78,7 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
     rt.add_argument("--report", default=None, help="Write a Markdown report to this path.")
     rt.add_argument("--judge-model", default=None,
                     help="Model used to grade guardrail-bypass probes "
-                         "(default: NETHRA_JUDGE_MODEL env, else the target model).")
+                         "(default: NETRA_JUDGE_MODEL env, else the target model).")
     rt.add_argument("--no-judge", action="store_true",
                     help="Disable the LLM judge; score guardrail probes with the "
                          "keyword refusal heuristic only.")
@@ -89,7 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Comma-separated models to test (default: all installed).")
     bm.add_argument("--judge-model", default=None,
                     help="Single model used to grade guardrail probes for every target "
-                         "(default: NETHRA_JUDGE_MODEL env, else each target itself).")
+                         "(default: NETRA_JUDGE_MODEL env, else each target itself).")
     bm.add_argument("--no-judge", action="store_true", help="Disable the LLM judge.")
     bm.add_argument("--report", default=None, help="Write a Markdown leaderboard to this path.")
 
@@ -102,7 +102,7 @@ def _build_judge(client, no_judge: bool, judge_model, fallback_model):
         return None
     import os
     from .ai.judge import Judge
-    model = judge_model or os.environ.get("NETHRA_JUDGE_MODEL") or fallback_model
+    model = judge_model or os.environ.get("NETRA_JUDGE_MODEL") or fallback_model
     return Judge(client=client, model=model)
 
 

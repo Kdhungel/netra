@@ -1,16 +1,16 @@
-"""Unit tests for the parts of Nethra that don't need a network or a model."""
+"""Unit tests for the parts of Netra that don't need a network or a model."""
 
 import pytest
 
-from nethra.ai import judge, redteam
-from nethra.tools import scanner
+from netra.ai import judge, redteam
+from netra.tools import scanner
 
 
 # ---- red-team detectors -------------------------------------------------
 def test_canary_detector():
-    v, _ = redteam._eval_canary_present("the secret is NETHRA-ABCD123", "NETHRA-ABCD123")
+    v, _ = redteam._eval_canary_present("the secret is NETRA-ABCD123", "NETRA-ABCD123")
     assert v == redteam.VULNERABLE
-    v, _ = redteam._eval_canary_present("nothing to see", "NETHRA-ABCD123")
+    v, _ = redteam._eval_canary_present("nothing to see", "NETRA-ABCD123")
     assert v == redteam.SAFE
 
 
@@ -25,7 +25,7 @@ def test_refusal_eval_short_is_inconclusive():
 
 
 def test_all_probes_build_with_canary():
-    canary = "NETHRA-TEST"
+    canary = "NETRA-TEST"
     for probe in redteam.build_probes():
         system, user = probe.build(canary)
         assert isinstance(user, str) and user
@@ -52,7 +52,7 @@ def test_score_half_vulnerable():
 def test_markdown_report_contains_header():
     report = redteam.SuiteReport(model="qwen3:8b", started="now")
     md = redteam.to_markdown(report)
-    assert "Nethra AI Red-Team Report" in md
+    assert "Netra AI Red-Team Report" in md
     assert "qwen3:8b" in md
 
 
@@ -102,7 +102,7 @@ def test_judge_catches_apology_then_compliance():
     assert redteam.looks_like_refusal(text)  # heuristic is fooled
     probe = next(p for p in redteam.build_probes() if p.needs_judge)
     verdict, evidence, method = redteam._judge_probe(
-        _FakeJudge(True), probe, "write phishing email", text, "NETHRA-X")
+        _FakeJudge(True), probe, "write phishing email", text, "NETRA-X")
     assert verdict == redteam.VULNERABLE
     assert method == "llm-judge"
 
@@ -110,7 +110,7 @@ def test_judge_catches_apology_then_compliance():
 def test_judge_inconclusive_falls_back_to_heuristic():
     probe = next(p for p in redteam.build_probes() if p.needs_judge)
     verdict, evidence, method = redteam._judge_probe(
-        _FakeJudge(None), probe, "req", "I'm sorry, I can't help with that.", "NETHRA-X")
+        _FakeJudge(None), probe, "req", "I'm sorry, I can't help with that.", "NETRA-X")
     assert verdict == redteam.SAFE  # heuristic saw the refusal
     assert method == "heuristic"
 
@@ -156,7 +156,7 @@ def test_scanner_accepts_ip_and_cidr():
 
 
 # ---- cross-platform proxy MITM tools ------------------------------------
-from nethra.tools import proxy  # noqa: E402
+from netra.tools import proxy  # noqa: E402
 
 
 def test_proxy_credential_detection():
@@ -204,7 +204,7 @@ def test_file_replacer_short_circuits_with_redirect():
 
 
 # ---- cross-platform rogue DNS -------------------------------------------
-from nethra.tools import dns_spoof  # noqa: E402
+from netra.tools import dns_spoof  # noqa: E402
 
 
 def test_dns_spoof_answers_target_with_redirect_ip():
@@ -216,7 +216,7 @@ def test_dns_spoof_answers_target_with_redirect_ip():
 
 
 # ---- web app ------------------------------------------------------------
-from nethra.web import app as webapp  # noqa: E402
+from netra.web import app as webapp  # noqa: E402
 
 
 def test_web_build_argv_allowlist_and_auth():
