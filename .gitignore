@@ -1,0 +1,33 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# --- Virtual envs ---
+.venv/
+venv/
+env/
+
+# --- Testing ---
+.pytest_cache/
+.coverage
+htmlcov/
+
+# --- Nethra runtime output ---
+nethra-redteam-report.md
+*-report.md
+
+# --- OS / editor cruft ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# --- Private, local-only notes (never pushed) ---
+PERSONAL-NOTES.md
+*.local.md
+docs/HANDOFF.md
+HANDOFF*.md

@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nethra"
+version = "1.0.0"
+description = "Nethra — a learn-by-doing offensive security toolkit: classic network attacks plus an LLM/AI red-teaming module, with a Rich TUI and an offline (Ollama) AI tutor."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Kritish Dhungel" }]
+keywords = ["security", "pentesting", "education", "scapy", "mitm", "ai"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Security",
+    "Intended Audience :: Education",
+    "Environment :: Console",
+]
+
+dependencies = [
+    "scapy>=2.5.0",
+    "rich>=13.0.0",
+]
+
+[project.optional-dependencies]
+# Attack modules that rewrite traffic need NetfilterQueue (Linux only).
+linux = ["NetfilterQueue>=1.1.0"]
+# AI red-team + offline tutor. Talks to a local Ollama server over HTTP
+# (no API keys, no cloud, no token cost). `requests` is the only extra dep.
+ai = ["requests>=2.28.0"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+nethra = "nethra.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Kdhungel/nethra"
+Source = "https://github.com/Kdhungel/nethra"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["nethra*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

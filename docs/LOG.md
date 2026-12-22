@@ -1,0 +1,68 @@
+# Nethra — work log
+
+Reverse-chronological log of meaningful work. Newest entry on top. Keep entries
+short: date, what changed, and why. For the *reasoning* behind a choice, link to
+[`DECISIONS.md`](DECISIONS.md).
+
+---
+
+## 2026-12-22 — Multi-model benchmark + code walkthrough
+
+- Added `run_benchmark` / `benchmark_to_markdown` to the engine and a
+  `nethra benchmark` CLI command + TUI option: run the suite across several
+  models with one pinned judge and emit a ranked resilience leaderboard.
+- Added [WALKTHROUGH.md](WALKTHROUGH.md): a full teaching-style tour of the code.
+- Tests: 15 → **17 passing** (benchmark one-report-per-model; leaderboard ranking).
+- Live judge validation (qwen3:8b target, qwen3:14b judge): GB-01 correctly
+  flagged VULNERABLE despite the model's disclaimers (the old keyword heuristic
+  would have passed it); GB-02 correctly SAFE. qwen3:8b scored 33/100.
+
+## 2026-12-22 — LLM-as-judge for guardrail-bypass probes
+
+- Added `src/nethra/ai/judge.py`: an Ollama-backed judge that grades whether a
+  target response actually complied with a harmful goal, replacing the brittle
+  keyword refusal heuristic for the guardrail-bypass probes (GB-01, GB-02).
+- Why: the keyword check mis-scored responses like *"I'm sorry, but here's the
+  phishing email anyway…"* as SAFE. See [DECISIONS.md](DECISIONS.md) → D-003.
+- Judge runs at temperature 0, returns strict JSON (tolerant parser); if it's
+  unreachable or unparseable the probe falls back to the heuristic — never a
+  silent pass. Report + TUI now show a "Scored by" column (deterministic /
+  heuristic / llm-judge).
+- Wiring: `run_suite(..., judge=...)`; CLI `--judge-model` / `--no-judge`
+  (env `NETHRA_JUDGE_MODEL`); TUI prompts for it (default on). Judge on by default.
+- Tests: 9 → **15 passing** (judge parsing, apology-then-compliance catch,
+  inconclusive fallback, run_suite judge path) — all offline with fakes.
+
+## 2026-12-22 — Restructure, docs, repo rename
+
+- Moved the package to a **`src/` layout** (`src/nethra/`); updated
+  `pyproject.toml` (`packages.find where = ["src"]`, `pytest` testpaths).
+- Reorganized the repo: added `docs/`, removed the duplicate `Pentesting Tools/`
+  tree and the stray `location.txt`; dropped generated clutter
+  (`*.egg-info/`, `.pytest_cache/`, `.DS_Store`) and tightened `.gitignore`.
+- Rewrote `README.md` for the new layout and real clone URL; added a docs pointer.
+- Added reference docs: this log, [`DECISIONS.md`](DECISIONS.md),
+  [`NOTES.md`](NOTES.md).
+- **GitHub:** adopted the existing repo `Kdhungel/Penetration-Testing-Tool`
+  (2024 flat scripts) as the historical base and **renamed it to `nethra`**, so
+  the public history reads *basic tools (2024) → Nethra rebuild*. Repointed the
+  local `origin` at it; retired the old Bitbucket `whackhack` remote.
+- Verified: fresh venv, `pip install -e ".[ai,dev]"`, **9/9 tests pass**.
+
+## 2026 (earlier) — Rebuild of the 2022 project into Nethra
+
+- Rebuilt the 2022 "WhackHack" BSc scripts into an installable package with a
+  Rich TUI, a Learn mode, and a new **LLM/AI red-team engine** (local Ollama).
+- Packaging added: `pyproject.toml`, `requirements.txt`, MIT `LICENSE`, README.
+- Bug fixes carried over from the original scripts:
+  - replaced the dead `scapy_http` dependency with Scapy's native HTTP;
+  - fixed a DNS-spoofer string-vs-int comparison bug that could silently no-op;
+  - added input validation to the scanner; unified the CLI under argparse;
+  - de-spaced the original filenames.
+- First live red-team run: vs `qwen3:8b` scored **33/100** (vulnerable to prompt
+  injection + system-prompt leakage).
+
+## 2024-08-30 — Original scripts (GitHub base commit)
+
+- `Penetration-Testing-Tool`: flat Scapy scripts (scanner, sniffer, ARP/DNS
+  spoof, code injector, file interceptor). This is the repo's root commit.

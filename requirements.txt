@@ -1,0 +1,12 @@
+# Core (works on macOS, Linux, Windows) — the TUI, Learn mode and scanner.
+scapy>=2.5.0
+rich>=13.0.0
+
+# Optional: AI red-team module + offline AI tutor. Talks to a local Ollama
+# server (https://ollama.com) over HTTP — free, local, no API keys.
+#   1) install Ollama, 2) `ollama pull llama3.2`, 3) uncomment below.
+# requests>=2.28.0
+
+# Optional: traffic-rewriting attack modules (ARP MITM payloads, DNS spoof,
+# code injector, file interceptor). Linux + root only (Kali recommended).
+# NetfilterQueue>=1.1.0
