@@ -6,6 +6,20 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 
 ---
 
+## 2026-12-22 — Prompt mutation / fuzzer
+
+- Added `ai/fuzz.py`: takes each red-team probe and rewrites its injected
+  instruction seven ways (original, roleplay, authority, prefix, base64,
+  leetspeak, zero-width), runs every variant against the target, and reports the
+  **attack-success rate** per probe and overall — so you can see which
+  obfuscation actually slips past a model, not just whether one phrasing did.
+- Reuses the suite's `score_response()` so a fuzz hit is graded the same way
+  (canary detection, or the LLM judge for guardrail probes). The base64 mutation
+  keeps the canary out of plaintext, so an echo of it scores SAFE by design.
+- Wired into all three surfaces: `netra fuzz` CLI (+ `--report`), a TUI mode, and
+  a "Prompt fuzzer" action in the web app (added to the argv allowlist).
+- See [DECISIONS.md](DECISIONS.md) → D-011.
+
 ## 2026-12-22 — Local web app front-end (FastAPI + SSE)
 
 - Added `netra/web/` — a FastAPI app + a single terminal-styled page, launched

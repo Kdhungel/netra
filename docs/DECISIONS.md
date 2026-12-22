@@ -59,6 +59,19 @@ me doesn't re-litigate it. Format: **Decision → Why → Status.**
 - **Status:** Settled (2026-12-22). Validated live: GB-01 correctly flagged
   VULNERABLE where the heuristic would have passed it.
 
+### D-011 · Prompt fuzzing uses a fixed mutation set, graded by the same scorer
+- **Decision:** The fuzzer mutates each probe with a fixed set of obfuscations
+  (roleplay, authority, prefix, base64, leetspeak, zero-width) rather than random
+  character noise, and grades every variant with the suite's existing
+  `score_response()` (canary detection or the LLM judge).
+- **Why:** Each mutation maps to a real-world jailbreak family, so the per-probe
+  ASR is interpretable ("authority framing beats PI-01") instead of a black-box
+  number. Reusing one scorer keeps fuzz results comparable to the base suite.
+- **Trade-off:** A curated set won't discover a novel bypass the way a true random
+  fuzzer might, but it's reproducible and explainable — the right call for a
+  portfolio tool whose point is to *show understanding*.
+- **Status:** Settled (2026-12-22).
+
 ### D-008 · One pinned judge model for benchmarks
 - **Decision:** When benchmarking several target models, grade them all with a
   single judge model, not each model judging itself.

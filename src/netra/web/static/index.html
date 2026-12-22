@@ -58,6 +58,7 @@
       <h4>AI red-team</h4>
       <button data-view="redteam">Red-team a model</button>
       <button data-view="benchmark">Benchmark models</button>
+      <button data-view="fuzz">Prompt fuzzer</button>
       <h4>Network <span class="pill">authorized use</span></h4>
       <button data-view="scan">Network scanner</button>
       <button data-view="sniff">HTTP(S) sniffer</button>
@@ -167,6 +168,13 @@ const views = {
     ${field('Judge model', `<select id="f_judge">${modelOpts(models[0])}</select>`)}
     ${startBtn("views._go_bench()")}`; clearTerm(); },
   _go_bench(){ if(es){stopStream();return;} runStream('benchmark',{models:val('f_models'),judge_model:val('f_judge')}); },
+  fuzz(){ setActive('fuzz'); panel.innerHTML=`<h2>Prompt fuzzer</h2>
+    <p class="desc">Mutate each probe (roleplay, authority, prefix, base64, leetspeak, zero-width) and measure attack success rate per probe.</p>
+    ${field('Target model', `<select id="f_model">${modelOpts(models[0])}</select>`)}
+    ${field('Judge model', `<select id="f_judge">${modelOpts(models[0])}</select>`)}
+    ${field('Disable judge', `<input type="checkbox" id="f_nojudge">`)}
+    ${startBtn("views._go_fuzz()")}`; clearTerm(); },
+  _go_fuzz(){ if(es){stopStream();return;} runStream('fuzz',{model:val('f_model'),judge_model:val('f_judge'),no_judge:val('f_nojudge')}); },
   scan(){ setActive('scan'); panel.innerHTML=`<h2>Network scanner</h2>
     <p class="desc">ARP-sweep a range. Needs root/admin + a pcap driver.</p>
     ${field('Target IP / CIDR', `<input id="f_target" value="192.168.1.0/24">`)}

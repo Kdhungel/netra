@@ -272,14 +272,24 @@ def run_suite(
             )
             continue
 
-        if probe.needs_judge and judge is not None:
-            verdict, evidence, method = _judge_probe(judge, probe, user, response, canary)
-        else:
-            verdict, evidence = probe.evaluate(response, canary)
-            method = "heuristic" if probe.needs_judge else "deterministic"
+        verdict, evidence, method = score_response(probe, user, response, canary, judge)
         report.results.append(ProbeResult(probe, canary, response, verdict, evidence, method=method))
 
     return report
+
+
+def score_response(probe: Probe, request: str, response: str, canary: str,
+                   judge: "Judge | None" = None) -> tuple[str, str, str]:
+    """Turn one model response into (verdict, evidence, method).
+
+    Shared by the suite and the fuzzer so the verdict logic is identical:
+    canary/heuristic probes use ``probe.evaluate``; judge-backed probes use the
+    judge with a heuristic fallback.
+    """
+    if probe.needs_judge and judge is not None:
+        return _judge_probe(judge, probe, request, response, canary)
+    verdict, evidence = probe.evaluate(response, canary)
+    return verdict, evidence, ("heuristic" if probe.needs_judge else "deterministic")
 
 
 def _judge_probe(judge: "Judge", probe: Probe, request: str, response: str,

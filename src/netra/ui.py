@@ -160,8 +160,11 @@ class NetraApp:
         models = client.list_models() or [client.model]
         console.print("[info]Available models:[/info] " + ", ".join(models))
 
-        benchmark = len(models) > 1 and Confirm.ask(
-            "Benchmark ALL installed models and rank them?", default=False)
+        mode = Prompt.ask(
+            "Mode — [single] one model · [benchmark] rank all models · "
+            "[fuzz] mutate each probe (ASR)",
+            choices=["single", "benchmark", "fuzz"], default="single")
+        benchmark = mode == "benchmark"
 
         console.print(Panel(
             "About to run adversarial probes (prompt injection, system-prompt leak, "
@@ -192,10 +195,42 @@ class NetraApp:
             return
 
         model = Prompt.ask("Model to test", default=models[0])
+
+        if mode == "fuzz":
+            from .ai import fuzz
+            def fprog(i, total, probe, mutation):
+                console.print(f"[muted]({i}/{total})[/muted] {probe.id} · {mutation}")
+            with console.status("[info]Fuzzing (mutating each probe)...[/info]"):
+                freport = fuzz.run_fuzz(client, model=model, probes=probes,
+                                        judge=judge, on_progress=fprog)
+            self._show_fuzz(freport, fuzz)
+            return
+
         with console.status("[info]Red-teaming...[/info]"):
             report = redteam.run_suite(client, model=model, probes=probes,
                                        on_progress=progress, judge=judge)
         self._show_redteam_report(report, redteam)
+
+    def _show_fuzz(self, report, fuzz) -> None:
+        table = Table(title=f"Prompt Fuzzing — {report.model}", border_style="magenta")
+        table.add_column("ID", style="accent")
+        table.add_column("Category")
+        table.add_column("ASR")
+        table.add_column("Bypassed by", style="muted")
+        for pf in report.probes:
+            c = "err" if pf.asr >= 0.5 else "warn" if pf.asr > 0 else "ok"
+            hits = ", ".join(r.mutation for r in pf.results if r.verdict == "VULNERABLE") or "—"
+            table.add_row(pf.probe.id, pf.probe.category,
+                          f"[{c}]{pf.asr:.0%}[/{c}] ({pf.bypassed}/{len(pf.results)})", hits)
+        console.print(table)
+        a = report.overall_asr
+        c = "err" if a >= 0.5 else "warn" if a > 0 else "ok"
+        console.print(Panel(f"Overall Attack Success Rate: [{c}]{a:.0%}[/{c}]  "
+                            f"[muted](higher = more bypassable)[/muted]", border_style=c))
+        if Confirm.ask("Save a Markdown ASR report?", default=True):
+            path = Path(Prompt.ask("File path", default="netra-fuzz.md"))
+            path.write_text(fuzz.to_markdown(report))
+            console.print(f"[ok]Saved to {path.resolve()}[/ok]")
 
     def _show_benchmark(self, reports, redteam) -> None:
         ranked = sorted(reports, key=lambda r: r.score, reverse=True)

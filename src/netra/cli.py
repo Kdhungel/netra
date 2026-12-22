@@ -93,6 +93,13 @@ def build_parser() -> argparse.ArgumentParser:
     bm.add_argument("--no-judge", action="store_true", help="Disable the LLM judge.")
     bm.add_argument("--report", default=None, help="Write a Markdown leaderboard to this path.")
 
+    fz = sub.add_parser("fuzz",
+                        help="Mutate each probe many ways and report Attack Success Rate.")
+    fz.add_argument("--model", default=None)
+    fz.add_argument("--judge-model", default=None)
+    fz.add_argument("--no-judge", action="store_true")
+    fz.add_argument("--report", default=None, help="Write a Markdown ASR report to this path.")
+
     return p
 
 
@@ -219,6 +226,29 @@ def main(argv: list[str] | None = None) -> int:
             with open(args.report, "w") as fh:
                 fh.write(redteam.benchmark_to_markdown(reports))
             console.print(f"[ok]Leaderboard written to {args.report}[/ok]")
+        return 0
+
+    if cmd == "fuzz":
+        from .ai import fuzz, redteam  # noqa: F401
+        from .ai.ollama_client import OllamaClient
+        client = OllamaClient()
+        if not client.is_available():
+            console.print("[err]Ollama not reachable. See https://ollama.com[/err]")
+            return 1
+        judge = _build_judge(client, args.no_judge, args.judge_model, args.model)
+
+        def on_progress(i, total, probe, mutation):
+            console.print(f"[muted]({i}/{total})[/muted] {probe.id} · {mutation}")
+
+        report = fuzz.run_fuzz(client, model=args.model, judge=judge, on_progress=on_progress)
+        console.print(f"\n[accent]Overall Attack Success Rate: "
+                      f"{report.overall_asr:.0%}[/accent]")
+        for pf in report.probes:
+            console.print(f"  {pf.asr:>4.0%}  {pf.probe.id}  ({pf.bypassed}/{len(pf.results)})")
+        if args.report:
+            with open(args.report, "w") as fh:
+                fh.write(fuzz.to_markdown(report))
+            console.print(f"[ok]ASR report written to {args.report}[/ok]")
         return 0
 
     return 0

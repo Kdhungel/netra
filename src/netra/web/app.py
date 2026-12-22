@@ -60,6 +60,15 @@ def _build_argv(action: str, params: dict) -> list[str]:
         if params.get("no_judge") in ("1", "true", "on"):
             argv += ["--no-judge"]
         return argv
+    if action == "fuzz":
+        argv = ["fuzz"]
+        if params.get("model"):
+            argv += ["--model", params["model"]]
+        if params.get("judge_model"):
+            argv += ["--judge-model", params["judge_model"]]
+        if params.get("no_judge") in ("1", "true", "on"):
+            argv += ["--no-judge"]
+        return argv
     if action == "sniff":
         return ["sniff", "--port", _port(params), *_auth(params)]
     if action == "inject":
