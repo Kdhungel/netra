@@ -347,6 +347,13 @@ def test_tls_expiry_and_weak_protocol():
     assert clean == []
 
 
+def test_tls_verify_failure_is_flagged():
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    fs = expose.evaluate_tls("TLSv1.3", now + timedelta(days=365),
+                             verify_failed=True, now=now)
+    assert any("did not verify" in f.title for f in fs)
+
+
 def test_parse_nvd_extracts_id_and_severity():
     data = {"vulnerabilities": [{"cve": {
         "id": "CVE-2024-0001",

@@ -213,10 +213,18 @@ def check_cookies(headers_multi: list[tuple[str, str]], is_https: bool) -> list[
 
 
 def evaluate_tls(protocol: str | None, not_after: datetime | None,
-                 now: datetime | None = None) -> list[Finding]:
+                 verify_failed: bool = False, now: datetime | None = None) -> list[Finding]:
     """Grade a TLS protocol version and certificate expiry. Pure: times are passed in."""
     findings = []
     now = now or datetime.now(timezone.utc)
+    if verify_failed:
+        findings.append(Finding(
+            "tls", HIGH, "TLS certificate did not verify",
+            "The certificate chain failed validation against a current CA bundle — "
+            "untrusted or incomplete chain, self-signed, expired, or wrong hostname. "
+            "Browsers will warn or block visitors.",
+            "Serve a complete, valid chain from a trusted CA (e.g. Let's Encrypt) "
+            "that covers this exact hostname."))
     if protocol:
         weak = {"SSLv3", "TLSv1", "TLSv1.0", "TLSv1.1"}
         if protocol in weak:
@@ -251,10 +259,37 @@ def _headers_to_dict(msg) -> dict[str, str]:
     return out
 
 
+def _tls_context() -> ssl.SSLContext:
+    """A verifying TLS context that uses certifi's CA bundle when available.
+
+    Python does not read the macOS/Windows system trust store, so a stock install
+    often cannot verify *any* HTTPS site ("unable to get local issuer certificate").
+    certifi ships a current CA bundle (already present via mitmproxy) and fixes that.
+    """
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+        ctx.load_verify_locations(certifi.where())
+    except Exception:
+        pass
+    return ctx
+
+
 def fetch(url: str, timeout: int = 10):
-    """GET *url*, following redirects. Returns (status, headers_dict, headers_multi, body, final_url)."""
+    """GET *url*, following redirects. A certificate that fails verification is not
+    fatal for a blackbox scan: we retry without verification so we can still read
+    what the server serves (the bad cert is reported separately by the TLS check).
+    Returns (status, headers_dict, headers_multi, body, final_url)."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    try:
+        resp = urllib.request.urlopen(req, timeout=timeout, context=_tls_context())
+    except urllib.error.URLError as exc:
+        if isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError):
+            resp = urllib.request.urlopen(
+                req, timeout=timeout, context=ssl._create_unverified_context())
+        else:
+            raise
+    with resp:
         raw = resp.read(512 * 1024)  # cap body; we only need headers + a sniff
         body = raw.decode("utf-8", "replace")
         multi = list(resp.headers.items())
@@ -262,20 +297,32 @@ def fetch(url: str, timeout: int = 10):
 
 
 def probe_tls(host: str, port: int = 443, timeout: int = 10):
-    """Return (protocol_version, not_after_datetime). Best-effort; (None, None) on failure."""
-    ctx = ssl.create_default_context()
-    try:
+    """Return (protocol_version, not_after_datetime, verify_failed). Best-effort;
+    (None, None, False) when the host can't be reached at all."""
+    def handshake(ctx):
         with socket.create_connection((host, port), timeout=timeout) as sock:
             with ctx.wrap_socket(sock, server_hostname=host) as ssock:
-                proto = ssock.version()
-                cert = ssock.getpeercert()
-        not_after = None
-        if cert and cert.get("notAfter"):
+                return ssock.version(), ssock.getpeercert()
+
+    verify_failed = False
+    try:
+        proto, cert = handshake(_tls_context())
+    except ssl.SSLCertVerificationError:
+        verify_failed = True
+        try:  # still read the protocol so we can grade it (the cert won't be available)
+            proto, cert = handshake(ssl._create_unverified_context())
+        except Exception:
+            return None, None, True
+    except Exception:
+        return None, None, False
+    not_after = None
+    if cert and cert.get("notAfter"):
+        try:
             not_after = datetime.strptime(
                 cert["notAfter"], "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
-        return proto, not_after
-    except Exception:
-        return None, None
+        except ValueError:
+            not_after = None
+    return proto, not_after, verify_failed
 
 
 def nvd_cve_lookup(product: str, version: str, timeout: int = 8) -> list[CVE]:
@@ -341,8 +388,6 @@ def run_expose(url: str, *, timeout: int = 10,
 
     if "://" not in url:
         url = "http://" + url
-    parsed = urlparse(url)
-    is_https = parsed.scheme == "https"
     report = ExposureReport(url=url)
 
     tick(f"Fetching {url} …")
@@ -355,15 +400,21 @@ def run_expose(url: str, *, timeout: int = 10,
     report.final_url = final
     report.products = fingerprint(headers, body)
 
+    # judge scheme/host from the FINAL url — a bare domain may have redirected
+    # http -> https, which changes whether HSTS and TLS checks apply.
+    final_parsed = urlparse(final)
+    is_https = final_parsed.scheme == "https"
+
     tick("Checking security headers …")
     report.findings += check_security_headers(headers, is_https)
     report.findings += check_cookies(multi, is_https)
     report.findings += check_disclosure(headers, body)
 
-    if is_https and parsed.hostname:
+    if is_https and final_parsed.hostname:
         tick("Inspecting TLS …")
-        proto, not_after = probe_tls(parsed.hostname, parsed.port or 443, timeout=timeout)
-        report.findings += evaluate_tls(proto, not_after)
+        proto, not_after, verify_failed = probe_tls(
+            final_parsed.hostname, final_parsed.port or 443, timeout=timeout)
+        report.findings += evaluate_tls(proto, not_after, verify_failed)
 
     if cve_lookup and report.products:
         for name, ver in report.products:
