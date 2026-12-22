@@ -268,6 +268,8 @@ def test_web_build_argv_allowlist_and_auth():
     assert redteam == ["redteam", "--model", "m", "--no-judge"]
     fuzz = webapp._build_argv("fuzz", {"model": "m", "judge_model": "j"})
     assert fuzz == ["fuzz", "--model", "m", "--judge-model", "j"]
+    exp = webapp._build_argv("expose", {"url": "https://x.test", "no_cve": "1", "authorized": "1"})
+    assert exp == ["expose", "https://x.test", "--no-cve", "--i-am-authorized"]
 
 
 def test_web_build_argv_rejects_unknown_and_bad_port():
@@ -286,3 +288,90 @@ def test_web_endpoints_serve():
     lessons = client.get("/api/lessons").json()
     assert any(l["key"] == "sniffer" for l in lessons)
     assert "checks" in client.get("/api/system").json()
+
+
+# ---- exposure scanner (blackbox, pure analysis) -------------------------
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+from netra.tools import expose  # noqa: E402
+
+
+def test_parse_server_and_powered_by():
+    assert expose.parse_server_header("Apache/2.4.41 (Ubuntu)") == [("apache", "2.4.41")]
+    assert expose.parse_server_header("nginx/1.18.0") == [("nginx", "1.18.0")]
+    assert expose.parse_powered_by("PHP/8.1.2") == ("php", "8.1.2")
+    # a bare product with no version is not a matchable fingerprint
+    assert expose.parse_powered_by("PHP") is None
+    assert expose.parse_server_header("cloudflare") == []
+
+
+def test_fingerprint_dedupes_and_lowercases():
+    fp = expose.fingerprint({"server": "nginx/1.18.0", "x-powered-by": "PHP/8.1.2"})
+    assert fp == [("nginx", "1.18.0"), ("php", "8.1.2")]
+
+
+def test_security_headers_flag_missing_and_respect_scheme():
+    present = {"strict-transport-security": "max-age=1", "content-security-policy": "x",
+               "x-frame-options": "DENY", "x-content-type-options": "nosniff",
+               "referrer-policy": "no-referrer"}
+    assert expose.check_security_headers(present, is_https=True) == []
+    # HSTS is not flagged on plain HTTP (meaningless there)
+    titles = [f.title for f in expose.check_security_headers({}, is_https=False)]
+    assert "HSTS not set" not in titles
+    assert "No Content-Security-Policy" in titles
+
+
+def test_disclosure_catches_version_and_powered_by():
+    titles = [f.title for f in expose.check_disclosure(
+        {"server": "nginx/1.18.0", "x-powered-by": "PHP/8.1.2"})]
+    assert "Server version disclosed" in titles
+    assert "X-Powered-By disclosed" in titles
+
+
+def test_cookie_flags():
+    multi = [("Set-Cookie", "SESSIONID=abc; Path=/")]
+    titles = [f.title for f in expose.check_cookies(multi, is_https=True)]
+    assert any("Secure" in t and "HttpOnly" in t for t in titles)
+    # fully-flagged cookie is clean
+    ok = [("Set-Cookie", "SID=1; Secure; HttpOnly")]
+    assert expose.check_cookies(ok, is_https=True) == []
+
+
+def test_tls_expiry_and_weak_protocol():
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    expired = expose.evaluate_tls("TLSv1.3", now - timedelta(days=5), now=now)
+    assert any(f.title == "TLS certificate expired" for f in expired)
+    weak = expose.evaluate_tls("TLSv1", now + timedelta(days=365), now=now)
+    assert any("Weak TLS protocol" in f.title for f in weak)
+    clean = expose.evaluate_tls("TLSv1.3", now + timedelta(days=365), now=now)
+    assert clean == []
+
+
+def test_parse_nvd_extracts_id_and_severity():
+    data = {"vulnerabilities": [{"cve": {
+        "id": "CVE-2024-0001",
+        "descriptions": [{"lang": "en", "value": "Example flaw."}],
+        "metrics": {"cvssMetricV31": [{"cvssData": {"baseSeverity": "HIGH"}}]}}}]}
+    cves = expose.parse_nvd(data)
+    assert cves[0].id == "CVE-2024-0001"
+    assert cves[0].severity == "high"
+
+
+def test_run_expose_uses_injected_lookup(monkeypatch):
+    # stub the network fetch so the scan is deterministic and offline
+    def fake_fetch(url, timeout=10):
+        headers = {"server": "nginx/1.18.0", "x-powered-by": "PHP/8.1.2"}
+        return 200, headers, [("Server", "nginx/1.18.0")], "<html></html>", url
+    monkeypatch.setattr(expose, "fetch", fake_fetch)
+    calls = []
+
+    def fake_lookup(name, ver):
+        calls.append((name, ver))
+        return [expose.CVE(id="CVE-2024-9999", severity="high", summary="x")]
+
+    report = expose.run_expose("http://ex.test", cve_lookup=fake_lookup)
+    assert report.status == 200
+    assert ("php", "8.1.2") in report.products
+    assert ("nginx", "1.18.0") in calls and ("php", "8.1.2") in calls
+    assert any(c.id == "CVE-2024-9999" for c in report.cves)
+    assert report.grade in {"F", "D", "C", "B"}  # has findings, so not a clean A

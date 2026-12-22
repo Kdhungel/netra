@@ -100,6 +100,18 @@ def build_parser() -> argparse.ArgumentParser:
     fz.add_argument("--no-judge", action="store_true")
     fz.add_argument("--report", default=None, help="Write a Markdown ASR report to this path.")
 
+    ex = sub.add_parser("expose",
+                        help="Blackbox exposure scan of a site you own (headers, TLS, CVEs).")
+    ex.add_argument("url", help="Target URL, e.g. https://my-site.example")
+    ex.add_argument("--report", default=None, help="Write a Markdown report to this path.")
+    ex.add_argument("--timeout", type=int, default=10)
+    ex.add_argument("--no-cve", action="store_true",
+                    help="Skip the online NVD candidate-CVE lookup (offline mode).")
+    ex.add_argument("--advice", action="store_true",
+                    help="Also generate an AI remediation plan (local Ollama).")
+    ex.add_argument("--model", default=None, help="Ollama model for the advisor.")
+    ex.add_argument("--i-am-authorized", action="store_true")
+
     return p
 
 
@@ -250,6 +262,32 @@ def main(argv: list[str] | None = None) -> int:
                 fh.write(fuzz.to_markdown(report))
             console.print(f"[ok]ASR report written to {args.report}[/ok]")
         return 0
+
+    if cmd == "expose":
+        if not _needs_auth(args):
+            return 2
+        from .tools import expose
+
+        cve_lookup = None if args.no_cve else expose.nvd_cve_lookup
+        advisor = None
+        if args.advice:
+            from .ai.ollama_client import OllamaClient
+            client = OllamaClient()
+            if client.is_available():
+                advisor = expose.build_advisor(client, args.model)
+            else:
+                console.print("[warn]Ollama not reachable — skipping the AI advisor.[/warn]")
+
+        report = expose.run_expose(
+            args.url, timeout=args.timeout, cve_lookup=cve_lookup, advisor=advisor,
+            on_progress=lambda m: console.print(f"[muted]{m}[/muted]"))
+        console.print()
+        expose.print_report(report, console)
+        if args.report:
+            with open(args.report, "w") as fh:
+                fh.write(expose.to_markdown(report))
+            console.print(f"[ok]Report written to {args.report}[/ok]")
+        return 1 if report.error else 0
 
     return 0
 

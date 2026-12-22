@@ -59,6 +59,21 @@ me doesn't re-litigate it. Format: **Decision → Why → Status.**
 - **Status:** Settled (2026-12-22). Validated live: GB-01 correctly flagged
   VULNERABLE where the heuristic would have passed it.
 
+### D-012 · The exposure scanner is strictly blackbox and defensive
+- **Decision:** `netra expose` only sends HTTP(S) requests to a target the operator
+  owns and analyses what the server *discloses* — versions, headers, TLS, leaks. It
+  never exploits, authenticates, or reads source/configs, and it is behind the same
+  `--i-am-authorized` gate as the active network tools. CVE results are labelled
+  *candidates to verify*, not confirmed vulnerabilities.
+- **Why:** The useful, responsible way to "do something" about a wave of attacks is
+  to help people find their own exposure before attackers do. Framing it as blackbox
+  external recon keeps it honest (same view an attacker has) and keeps the tool on
+  the right side of the authorization line.
+- **Design:** The analysis is pure and offline (testable); the network CVE lookup and
+  the LLM remediation advisor are injected dependencies, so the core is deterministic
+  and the scan still works with no network and no model.
+- **Status:** Settled (2026-12-22).
+
 ### D-011 · Prompt fuzzing uses a fixed mutation set, graded by the same scorer
 - **Decision:** The fuzzer mutates each probe with a fixed set of obfuscations
   (roleplay, authority, prefix, base64, leetspeak, zero-width) rather than random

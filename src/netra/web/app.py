@@ -95,6 +95,21 @@ def _build_argv(action: str, params: dict) -> list[str]:
         if not t or not g:
             raise HTTPException(400, "target and gateway are required")
         return ["arp", t, g, *_auth(params)]
+    if action == "expose":
+        url = params.get("url", "").strip()
+        if not url:
+            raise HTTPException(400, "url is required")
+        # reject anything that argparse would read as an option, and non-web schemes
+        if url.startswith("-") or "://" in url and not url.split("://", 1)[0] in ("http", "https"):
+            raise HTTPException(400, "url must be an http(s) URL")
+        argv = ["expose", url]
+        if params.get("no_cve") in ("1", "true", "on"):
+            argv += ["--no-cve"]
+        if params.get("advice") in ("1", "true", "on"):
+            argv += ["--advice"]
+        if params.get("model"):
+            argv += ["--model", params["model"]]
+        return argv + _auth(params)
     raise HTTPException(404, f"unknown action: {action}")
 
 

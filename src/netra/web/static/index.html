@@ -59,6 +59,8 @@
       <button data-view="redteam">Red-team a model</button>
       <button data-view="benchmark">Benchmark models</button>
       <button data-view="fuzz">Prompt fuzzer</button>
+      <h4>Defensive <span class="pill">authorized use</span></h4>
+      <button data-view="expose">Exposure scan</button>
       <h4>Network <span class="pill">authorized use</span></h4>
       <button data-view="scan">Network scanner</button>
       <button data-view="sniff">HTTP(S) sniffer</button>
@@ -176,6 +178,17 @@ const views = {
     ${field('Disable judge', `<input type="checkbox" id="f_nojudge">`)}
     ${startBtn("views._go_fuzz()")}`; clearTerm(); },
   _go_fuzz(){ if(es){stopStream();return;} runStream('fuzz',{model:val('f_model'),judge_model:val('f_judge'),no_judge:val('f_nojudge')}); },
+  expose(){ setActive('expose'); panel.innerHTML=`<h2>Exposure scan</h2>
+    <p class="desc">Blackbox audit of a site <b>you own</b>: software versions, missing security headers, weak TLS, candidate CVEs. Reads only what the server discloses — no exploit, no login.</p>
+    ${field('Target URL', `<input id="f_url" value="http://127.0.0.1:8700" placeholder="https://my-site.example">`)}
+    ${field('Look up CVEs (NVD, online)', `<input type="checkbox" id="f_cve">`)}
+    ${field('AI remediation plan', `<input type="checkbox" id="f_advice">`)}
+    ${field('Advisor model', `<select id="f_model">${modelOpts(models[0])}</select>`)}
+    ${authRow()}
+    ${startBtn("views._go_expose()")}`; clearTerm(); },
+  _go_expose(){ if(es){stopStream();return;}
+    runStream('expose',{url:val('f_url'),no_cve:val('f_cve')?'':'1',advice:val('f_advice'),
+                        model:val('f_model'),authorized:val('f_auth')}); },
   scan(){ setActive('scan'); panel.innerHTML=`<h2>Network scanner</h2>
     <p class="desc">ARP-sweep a range. Needs root/admin + a pcap driver.</p>
     ${field('Target IP / CIDR', `<input id="f_target" value="192.168.1.0/24">`)}

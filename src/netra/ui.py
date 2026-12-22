@@ -31,6 +31,8 @@ class NetraApp:
             elif choice == "3":
                 self.redteam_menu()
             elif choice == "4":
+                self.exposure_menu()
+            elif choice == "5":
                 self.system_check()
             elif choice in ("0", "q"):
                 console.print("[muted]Stay ethical. Bye.[/muted]")
@@ -43,10 +45,11 @@ class NetraApp:
         table.add_row("1", "Learn mode — refresh the concepts")
         table.add_row("2", "Network tools — recon & MITM [red](authorized use)[/red]")
         table.add_row("3", "AI red-team — test an LLM (OWASP LLM Top 10)")
-        table.add_row("4", "System check — deps, platform, Ollama")
+        table.add_row("4", "Exposure scan — audit a site you own [cyan](blackbox, defensive)[/cyan]")
+        table.add_row("5", "System check — deps, platform, Ollama")
         table.add_row("0", "Quit")
         console.print(Panel(table, title="[title] MAIN MENU [/title]", border_style="magenta"))
-        return Prompt.ask("Select", choices=["1", "2", "3", "4", "0", "q"], default="1")
+        return Prompt.ask("Select", choices=["1", "2", "3", "4", "5", "0", "q"], default="1")
 
     # ---------------------------------------------------------------- learn
     def learn_menu(self) -> None:
@@ -275,6 +278,80 @@ class NetraApp:
         if Confirm.ask("Save a full Markdown report?", default=True):
             path = Path(Prompt.ask("File path", default="netra-redteam-report.md"))
             path.write_text(redteam.to_markdown(report))
+            console.print(f"[ok]Saved to {path.resolve()}[/ok]")
+
+    # -------------------------------------------------------------- exposure
+    def exposure_menu(self) -> None:
+        from .tools import expose
+
+        console.print(Panel(
+            "Blackbox exposure scan — sends HTTP(S) requests to a site [bold]you own[/bold] "
+            "and reports what it leaks: software versions, missing security headers, weak "
+            "TLS, and candidate CVEs. It reads only what the server discloses — no exploit, "
+            "no login, no source code.",
+            title="[title] EXPOSURE SCAN [/title]", border_style="cyan"))
+        if not self._ensure_authorized():
+            return
+
+        url = Prompt.ask("Target URL (you own / are cleared to test)",
+                         default="http://127.0.0.1:8700")
+        do_cve = Confirm.ask("Look up candidate CVEs online (NVD)?", default=False)
+        do_advice = Confirm.ask("Generate an AI remediation plan (local Ollama)?", default=False)
+
+        cve_lookup = expose.nvd_cve_lookup if do_cve else None
+        advisor = None
+        if do_advice:
+            from .ai.ollama_client import OllamaClient
+            client = OllamaClient()
+            if client.is_available():
+                advisor = expose.build_advisor(client)
+            else:
+                console.print("[warn]Ollama not reachable — skipping the AI advisor.[/warn]")
+
+        report = expose.run_expose(
+            url, cve_lookup=cve_lookup, advisor=advisor,
+            on_progress=lambda m: console.print(f"[muted]{m}[/muted]"))
+        console.print()
+        self._show_exposure(report, expose)
+
+    def _show_exposure(self, report, expose) -> None:
+        if report.error:
+            console.print(f"[err]{report.error}[/err]")
+            return
+        grade_color = {"A": "ok", "B": "ok", "C": "warn", "D": "err", "F": "err"}.get(
+            report.grade, "muted")
+        console.print(Panel(
+            f"[accent]{report.final_url or report.url}[/accent]  (HTTP {report.status})   "
+            f"hygiene grade [{grade_color}]{report.grade}[/{grade_color}]",
+            border_style=grade_color))
+        if report.products:
+            console.print("[muted]Detected software:[/muted] "
+                          + ", ".join(f"{n} {v}" for n, v in report.products))
+
+        table = Table(title="Findings", border_style="magenta")
+        table.add_column("Severity", style="accent")
+        table.add_column("Category", style="muted")
+        table.add_column("Finding")
+        table.add_column("Fix", style="muted")
+        sev_color = {"critical": "err", "high": "err", "medium": "warn",
+                     "low": "info", "info": "muted"}
+        for f in report.sorted_findings:
+            c = sev_color.get(f.severity, "muted")
+            table.add_row(f"[{c}]{f.severity.upper()}[/{c}]", f.category,
+                          f.title, f.recommendation)
+        if report.findings:
+            console.print(table)
+        else:
+            console.print("[ok]No issues found by the checks run.[/ok] "
+                          "[muted](blackbox recon — absence of evidence isn't proof)[/muted]")
+
+        if report.advice:
+            console.print(Panel(report.advice, title="[title] REMEDIATION PLAN [/title]",
+                                border_style="cyan"))
+
+        if Confirm.ask("Save a full Markdown report?", default=False):
+            path = Path(Prompt.ask("File path", default="netra-exposure.md"))
+            path.write_text(expose.to_markdown(report))
             console.print(f"[ok]Saved to {path.resolve()}[/ok]")
 
     # ---------------------------------------------------------- system check

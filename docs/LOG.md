@@ -6,6 +6,25 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 
 ---
 
+## 2026-12-22 — Exposure scanner (defensive pivot)
+
+- Added `tools/expose.py` + `netra expose <url>`: a **blackbox, external**
+  assessment of a site you own. Fingerprints disclosed software (the `Server` /
+  `X-Powered-By` version leaks), flags missing security headers, weak TLS and
+  cert expiry, cookie flags and info disclosure, and looks up candidate CVEs.
+- The pure analysis is offline + unit-tested; the two side-effecting parts — the
+  NVD CVE lookup and the plain-English remediation plan (local Ollama) — are
+  **injected**, so the core is deterministic and the scan degrades gracefully
+  with no network and no model.
+- Wired into all three surfaces: CLI (`--report/--no-cve/--advice`, auth-gated),
+  a TUI menu entry (main menu #4), and a "Defensive → Exposure scan" web action
+  (added to the argv allowlist, authorization checkbox honoured).
+- Why: the product's identity is "blackbox offensive security, turned toward
+  defence" — this is the defensive counterpart to the attack tools and the most
+  directly useful thing given the current wave of CVE-driven compromises.
+- Tests: 30 → **38 passing** (header/disclosure/TLS/cookie parsers, NVD parser,
+  injected-lookup orchestration, web allowlist). See [DECISIONS.md](DECISIONS.md) → D-012.
+
 ## 2026-12-22 — Prompt mutation / fuzzer
 
 - Added `ai/fuzz.py`: takes each red-team probe and rewrites its injected
