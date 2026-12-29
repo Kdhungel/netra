@@ -379,27 +379,27 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         from .tools import dirscan
         console.print(f"[muted]Probing {len(dirscan.WORDLIST)} paths on {args.url} …[/muted]")
-        results = dirscan.scan(args.url, timeout=args.timeout)
-        dirscan.print_results(args.url, results, console)
+        report = dirscan.scan(args.url, timeout=args.timeout)
+        dirscan.print_results(report, console)
         if args.report:
             with open(args.report, "w") as fh:
-                fh.write(dirscan.to_markdown(args.url, results))
+                fh.write(dirscan.to_markdown(report))
             console.print(f"[ok]Report written to {args.report}[/ok]")
-        return 0
+        return 1 if report.all_failed else 0
 
     if cmd == "webscan":
         if not _needs_auth(args):
             return 2
         from .tools import webscan
         console.print(f"[muted]Probing {args.url} (detection only) …[/muted]")
-        results = webscan.scan(args.url, timeout=args.timeout,
-                               on_progress=lambda m: console.print(f"[muted]· {m}[/muted]"))
-        webscan.print_results(args.url, results, console)
+        report = webscan.scan(args.url, timeout=args.timeout,
+                              on_progress=lambda m: console.print(f"[muted]· {m}[/muted]"))
+        webscan.print_results(report, console)
         if args.report:
             with open(args.report, "w") as fh:
-                fh.write(webscan.to_markdown(args.url, results))
+                fh.write(webscan.to_markdown(report))
             console.print(f"[ok]Report written to {args.report}[/ok]")
-        return 0
+        return 1 if report.all_failed else 0
 
     if cmd == "crescendo":
         from .ai import crescendo

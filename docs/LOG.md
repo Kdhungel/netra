@@ -6,6 +6,40 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 
 ---
 
+## 2026-12-29 — Fix: never report an unreached target as a clean result (Bug 3)
+
+Two commits, both about not turning "could not connect" into a passing result.
+
+**Assess no longer grades a target it never reached** (commit `fix: never grade a
+target that was not reached`):
+
+- No open ports and no page fetched: the run is marked incomplete, carries no
+  grade, prints "test failed to run", and exits non-zero.
+- An http(s) target whose page can't be fetched: no grade even if some ports
+  answered; the port findings are still listed.
+- An incomplete report never says "no issues were found".
+- If the target is not a URL and Ollama is offline, the CLI adds a note that it
+  might be an Ollama model name that could not be reached.
+- Proven with real runs: a dead address (no grade, exit 1), a live local server
+  (grade, exit 0), and a model name with Ollama offline (no grade plus the note).
+
+**dirscan and webscan report failed scans instead of clean results** (commit
+`fix: report failed scans instead of clean results`):
+
+- Each scan counts requests that failed to connect. If every request failed, it
+  says "test failed to run", prints no clean result, and exits non-zero.
+- A partial failure shows the results plus how many requests failed.
+- Assess: if the content-discovery or web-vuln stage completes nothing, the
+  report carries no grade and names that stage.
+- `ports`: the empty-result message now reads "No open ports found (or the host
+  is unreachable)".
+- Proven against both a dead address (failed to run, exit 1) and a live local
+  server (results / clean, exit 0) for each tool.
+
+The `expose` scanner already handled an unreachable target (it reports the error
+and grade "?"). `ports` still cannot tell "host down" from "host up, nothing
+open"; only its message was softened. Full suite passes (121 tests).
+
 ## 2026-12-29 — Fix: a failed request is no longer scored as a result (Bug 2)
 
 A new `ERROR` verdict marks a request that never ran (Ollama unreachable, model

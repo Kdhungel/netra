@@ -161,7 +161,7 @@ def scan_host(host: str, ports: list[int] | None = None, *, timeout: float = 1.0
 def to_markdown(host: str, results: list[PortResult]) -> str:
     out = [f"# Port scan — {host}", "", f"- **Open ports:** {len(results)}", ""]
     if not results:
-        out.append("No open ports found in the scanned set.")
+        out.append("No open ports found (or the host is unreachable).")
         return "\n".join(out)
     out += ["| Port | Service | Version | Banner |", "|---|---|---|---|"]
     for r in results:
@@ -174,7 +174,8 @@ def to_markdown(host: str, results: list[PortResult]) -> str:
 
 def print_results(host: str, results: list[PortResult], console) -> None:
     if not results:
-        console.print(f"[muted]No open ports found on {host} in the scanned set.[/muted]")
+        console.print(f"[muted]No open ports found on {host} "
+                      f"(or the host is unreachable).[/muted]")
         return
     console.print(f"[accent]{len(results)} open port(s) on {host}:[/accent]")
     for r in results:

@@ -17,7 +17,7 @@ import secrets
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import urljoin
 
@@ -52,6 +52,27 @@ class DirResult:
     status: int
     severity: str
     note: str = ""
+
+
+@dataclass
+class DirReport:
+    """The outcome of a content-discovery scan. Tracks how many probes ran and
+    how many could not connect, so an unreachable host is reported as a failed
+    run rather than a clean 'nothing found'."""
+    base_url: str
+    results: list[DirResult] = field(default_factory=list)
+    attempted: int = 0            # probes we tried
+    failed: int = 0               # probes that could not connect
+
+    @property
+    def completed(self) -> int:
+        return self.attempted - self.failed
+
+    @property
+    def all_failed(self) -> bool:
+        """Every probe failed to connect — the scan did not run, so its empty
+        result list must not be read as 'clean'."""
+        return self.attempted > 0 and self.completed == 0
 
 
 # --------------------------------------------------------------------------
@@ -112,8 +133,9 @@ def baseline(base_url: str, timeout: int = 8) -> tuple[int, int]:
 
 def scan(base_url: str, paths: list[str] | None = None, *, timeout: int = 8,
          workers: int = 40,
-         on_progress: Callable[[int, int, str], None] | None = None) -> list[DirResult]:
-    """Probe each path under *base_url*; return the ones that look real."""
+         on_progress: Callable[[int, int, str], None] | None = None) -> DirReport:
+    """Probe each path under *base_url* and return a `DirReport` with the hits and
+    a count of probes that could not connect."""
     paths = paths or WORDLIST
     if not base_url.endswith("/"):
         base_url += "/"
@@ -121,10 +143,13 @@ def scan(base_url: str, paths: list[str] | None = None, *, timeout: int = 8,
 
     def check(path: str):
         status, length = _probe(urljoin(base_url, path.lstrip("/")), timeout)
+        connected = status != 0   # 0 is our connection-error sentinel
+        hit = None
         if is_present(status, length, base_status, base_len):
-            return DirResult(path, status, path_severity(path), status_note(status))
-        return None
+            hit = DirResult(path, status, path_severity(path), status_note(status))
+        return connected, hit
 
+    report = DirReport(base_url=base_url, attempted=len(paths))
     results: list[DirResult] = []
     with ThreadPoolExecutor(max_workers=min(workers, len(paths))) as ex:
         futs = {ex.submit(check, p): p for p in paths}
@@ -133,10 +158,13 @@ def scan(base_url: str, paths: list[str] | None = None, *, timeout: int = 8,
             done += 1
             if on_progress:
                 on_progress(done, len(paths), futs[fut])
-            r = fut.result()
+            connected, r = fut.result()
+            if not connected:
+                report.failed += 1
             if r:
                 results.append(r)
-    return sorted(results, key=lambda r: (expose.severity_rank(r.severity), r.path))
+    report.results = sorted(results, key=lambda r: (expose.severity_rank(r.severity), r.path))
+    return report
 
 
 def to_findings(results: list[DirResult]) -> list:
@@ -150,23 +178,38 @@ def to_findings(results: list[DirResult]) -> list:
     return out
 
 
-def to_markdown(base_url: str, results: list[DirResult]) -> str:
-    out = [f"# Content discovery — {base_url}", "", f"- **Paths found:** {len(results)}", ""]
-    if not results:
+def to_markdown(report: DirReport) -> str:
+    out = [f"# Content discovery — {report.base_url}", ""]
+    if report.all_failed:
+        out += [f"**Test failed to run — every request failed to connect "
+                f"({report.failed}/{report.attempted}).** No result; the host may be "
+                f"unreachable.", ""]
+        return "\n".join(out)
+    out += [f"- **Paths found:** {len(report.results)}",
+            f"- **Requests that failed to connect:** {report.failed}/{report.attempted}", ""]
+    if not report.results:
         out.append("No interesting paths found.")
         return "\n".join(out)
     out += ["| Severity | Status | Path | Note |", "|---|---|---|---|"]
-    for r in results:
+    for r in report.results:
         out.append(f"| {r.severity} | {r.status} | {r.path} | {r.note} |")
     return "\n".join(out)
 
 
-def print_results(base_url: str, results: list[DirResult], console) -> None:
-    if not results:
-        console.print(f"[muted]No interesting paths found on {base_url}.[/muted]")
+def print_results(report: DirReport, console) -> None:
+    if report.all_failed:
+        console.print(f"[err]Test failed to run — every request to {report.base_url} "
+                      f"failed to connect ({report.failed}/{report.attempted}). "
+                      f"No result.[/err]")
         return
-    console.print(f"[accent]{len(results)} path(s) found on {base_url}:[/accent]")
+    tail = (f"  [muted]({report.failed}/{report.attempted} requests failed to "
+            f"connect)[/muted]" if report.failed else "")
+    if not report.results:
+        console.print(f"[muted]No interesting paths found on {report.base_url}.[/muted]" + tail)
+        return
+    console.print(f"[accent]{len(report.results)} path(s) found on "
+                  f"{report.base_url}:[/accent]" + tail)
     sev_color = {"high": "err", "medium": "warn", "info": "muted"}
-    for r in results:
+    for r in report.results:
         c = sev_color.get(r.severity, "muted")
         console.print(f"  [{c}]{r.status}[/{c}]  {r.path}  [muted]({r.note})[/muted]")

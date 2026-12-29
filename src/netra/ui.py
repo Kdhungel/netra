@@ -469,11 +469,11 @@ class NetraApp:
             return
         url = Prompt.ask("Target URL")
         console.print(f"[muted]Probing {len(dirscan.WORDLIST)} paths …[/muted]")
-        results = dirscan.scan(url)
-        dirscan.print_results(url, results, console)
-        if results and Confirm.ask("Save a Markdown report?", default=False):
+        report = dirscan.scan(url)
+        dirscan.print_results(report, console)
+        if report.results and Confirm.ask("Save a Markdown report?", default=False):
             path = Path(Prompt.ask("File path", default="netra-dirscan.md"))
-            path.write_text(dirscan.to_markdown(url, results))
+            path.write_text(dirscan.to_markdown(report))
             console.print(f"[ok]Saved to {path.resolve()}[/ok]")
 
     # -------------------------------------------------------------- webscan
@@ -489,11 +489,11 @@ class NetraApp:
             return
         url = Prompt.ask("Target URL")
         console.print("[muted]Probing (detection only) …[/muted]")
-        results = webscan.scan(url, on_progress=lambda m: console.print(f"[muted]· {m}[/muted]"))
-        webscan.print_results(url, results, console)
-        if results and Confirm.ask("Save a Markdown report?", default=False):
+        report = webscan.scan(url, on_progress=lambda m: console.print(f"[muted]· {m}[/muted]"))
+        webscan.print_results(report, console)
+        if report.results and Confirm.ask("Save a Markdown report?", default=False):
             path = Path(Prompt.ask("File path", default="netra-webscan.md"))
-            path.write_text(webscan.to_markdown(url, results))
+            path.write_text(webscan.to_markdown(report))
             console.print(f"[ok]Saved to {path.resolve()}[/ok]")
 
     # -------------------------------------------------------------- exposure

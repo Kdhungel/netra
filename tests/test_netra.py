@@ -442,6 +442,16 @@ def test_assess_software_chains_phases(monkeypatch):
         return 200, {"server": "nginx/1.18.0"}, [("Server", "nginx/1.18.0")], "<html></html>", url
     monkeypatch.setattr(assess.expose, "fetch", fake_fetch)
 
+    # Stub the enumeration scans so they don't hit the network. They "ran" (no
+    # failed requests) and found nothing, so the grade still comes from the port
+    # and web findings. Without this the real scans would fail every request
+    # against ex.test and mark the run incomplete (a different test).
+    from netra.tools import dirscan as ds, webscan as ws
+    monkeypatch.setattr(ds, "scan",
+                        lambda base, **k: ds.DirReport(base_url=base, attempted=5, failed=0))
+    monkeypatch.setattr(ws, "scan",
+                        lambda base, **k: ws.WebScanReport(url=base, attempted=5, failed=0))
+
     seen = []
 
     def fake_cve(n, v):
@@ -1462,3 +1472,113 @@ def test_cli_assess_software_unreachable_suggests_model_name(monkeypatch, capsys
     assert code != 0
     assert "failed to run" in out
     assert "model name" in out and "ollama" in out   # hint: might be a model, Ollama is down
+
+
+# ========================================================================
+# dirscan / webscan — a scan whose every request failed to connect is a
+# failed run, not a clean result. A partial failure shows the results plus
+# how many requests failed.
+# ========================================================================
+
+def test_dirscan_report_all_failed(monkeypatch):
+    monkeypatch.setattr(dirscan, "_probe", lambda url, timeout: (0, 0))
+    rep = dirscan.scan("http://down.test", paths=["/a", "/b", "/c"])
+    assert rep.all_failed is True
+    assert rep.results == []
+    md = dirscan.to_markdown(rep).lower()
+    assert "failed to run" in md
+    assert "no interesting paths found" not in md     # never a clean result
+
+
+def test_dirscan_report_counts_partial_failures(monkeypatch):
+    def fake_probe(url, timeout):
+        if "netra-404-" in url:
+            return 404, 100          # the soft-404 baseline
+        if url.endswith("/a"):
+            return 200, 500          # a real hit
+        return 0, 0                  # connection failures
+    monkeypatch.setattr(dirscan, "_probe", fake_probe)
+    rep = dirscan.scan("http://x.test", paths=["/a", "/b", "/c"])
+    assert rep.attempted == 3
+    assert rep.failed == 2
+    assert rep.all_failed is False
+    assert any(r.path == "/a" for r in rep.results)
+    md = dirscan.to_markdown(rep).lower()
+    assert "2" in md and "fail" in md
+
+
+def test_webscan_report_all_failed(monkeypatch):
+    monkeypatch.setattr(webscan, "_get", lambda *a, **k: (0, {}, ""))
+    rep = webscan.scan("http://down.test/p?q=1")
+    assert rep.all_failed is True
+    assert rep.results == []
+    md = webscan.to_markdown(rep).lower()
+    assert "failed to run" in md
+    assert "nothing detected" not in md               # never a clean result
+
+
+def test_webscan_report_counts_partial_failures(monkeypatch):
+    calls = {"n": 0}
+
+    def fake_get(url, timeout=8, follow=True):
+        calls["n"] += 1
+        if calls["n"] == 1:                           # first probe: reflect the XSS payload
+            from urllib.parse import urlparse, parse_qsl
+            q = dict(parse_qsl(urlparse(url).query))
+            return 200, {}, q.get("q", "")
+        return 0, {}, ""                              # everything else fails to connect
+    monkeypatch.setattr(webscan, "_get", fake_get)
+    rep = webscan.scan("http://x.test/p?q=1")
+    assert rep.failed >= 1
+    assert rep.all_failed is False
+    assert any(r.kind == "reflected-xss" for r in rep.results)
+
+
+def test_assess_enumeration_stage_all_failed_has_no_grade(monkeypatch):
+    # the page fetches fine, but content discovery cannot connect to anything
+    monkeypatch.setattr(assess.ports, "scan_host",
+                        lambda *a, **k: [ports.PortResult(80, "open", "http", "", "", "")])
+
+    def fake_fetch(url, timeout=10):
+        return 200, {"server": "nginx/1.18.0"}, [("Server", "nginx/1.18.0")], "<html></html>", url
+    monkeypatch.setattr(assess.expose, "fetch", fake_fetch)
+
+    from netra.tools import dirscan as ds, webscan as ws
+    monkeypatch.setattr(ds, "scan",
+                        lambda base, **k: ds.DirReport(base_url=base, attempted=5, failed=5))
+    monkeypatch.setattr(ws, "scan",
+                        lambda base, **k: ws.WebScanReport(url=base, attempted=5, failed=0))
+
+    rep = assess.run_software_assess("http://ex.test", timeout=1)
+    assert rep.incomplete is True
+    assert "content discovery" in rep.failed_stage.lower()
+    assert rep.grade is None
+
+
+def test_cli_dirscan_nonzero_when_all_requests_fail(monkeypatch, capsys):
+    from netra import cli
+    from netra.tools import dirscan as ds
+    monkeypatch.setattr(ds, "scan",
+                        lambda *a, **k: ds.DirReport(base_url="http://down.test",
+                                                     attempted=5, failed=5))
+    code = cli.main(["dirscan", "http://down.test", "--i-am-authorized"])
+    out = capsys.readouterr().out.lower()
+    assert code != 0
+    assert "failed to run" in out
+
+
+def test_cli_webscan_nonzero_when_all_requests_fail(monkeypatch, capsys):
+    from netra import cli
+    from netra.tools import webscan as ws
+    monkeypatch.setattr(ws, "scan",
+                        lambda *a, **k: ws.WebScanReport(url="http://down.test",
+                                                         attempted=5, failed=5))
+    code = cli.main(["webscan", "http://down.test/p?q=1", "--i-am-authorized"])
+    out = capsys.readouterr().out.lower()
+    assert code != 0
+    assert "failed to run" in out
+
+
+def test_ports_markdown_mentions_unreachable_when_empty():
+    md = ports.to_markdown("10.0.0.9", [])
+    assert "or the host is unreachable" in md.lower()

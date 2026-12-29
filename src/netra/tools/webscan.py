@@ -23,7 +23,7 @@ import secrets
 import ssl
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -54,6 +54,27 @@ class VulnResult:
     param: str
     severity: str
     evidence: str
+
+
+@dataclass
+class WebScanReport:
+    """The outcome of a web-vuln scan. Tracks how many requests ran and how many
+    could not connect, so an unreachable host is reported as a failed run rather
+    than a clean 'nothing detected'."""
+    url: str
+    results: list[VulnResult] = field(default_factory=list)
+    attempted: int = 0            # requests we tried
+    failed: int = 0               # requests that could not connect
+
+    @property
+    def completed(self) -> int:
+        return self.attempted - self.failed
+
+    @property
+    def all_failed(self) -> bool:
+        """Every request failed to connect — the scan did not run, so its empty
+        result list must not be read as 'clean'."""
+        return self.attempted > 0 and self.completed == 0
 
 
 # ---- pure detection ------------------------------------------------------
@@ -108,9 +129,17 @@ def _get(url: str, timeout: int = 8, follow: bool = True):
 
 # ---- orchestration -------------------------------------------------------
 def scan(url: str, *, timeout: int = 8,
-         on_progress: Callable[[str], None] | None = None) -> list[VulnResult]:
+         on_progress: Callable[[str], None] | None = None) -> WebScanReport:
+    report = WebScanReport(url=url)
     results: list[VulnResult] = []
     params = target_params(url)
+
+    def do_get(u: str, follow: bool = True):
+        report.attempted += 1
+        status, headers, body = _get(u, timeout, follow=follow)
+        if status == 0:               # 0 is the connection-error sentinel
+            report.failed += 1
+        return status, headers, body
 
     for p in params:
         if on_progress:
@@ -118,18 +147,18 @@ def scan(url: str, *, timeout: int = 8,
         # reflected XSS
         token = "NETRA" + secrets.token_hex(3)
         payload = xss_payload(token)
-        _, _, body = _get(with_param(url, p, payload), timeout)
+        _, _, body = do_get(with_param(url, p, payload))
         if reflects_payload(body, payload):
             results.append(VulnResult("reflected-xss", p, expose.HIGH,
                                       "injected markup reflected unescaped"))
         # error-based SQLi
-        _, _, body = _get(with_param(url, p, "'"), timeout)
+        _, _, body = do_get(with_param(url, p, "'"))
         sign = sql_error_sign(body)
         if sign:
             results.append(VulnResult("sqli-error", p, expose.HIGH,
                                       f"database error leaked: {sign!r}"))
         # path traversal
-        _, _, body = _get(with_param(url, p, TRAVERSAL), timeout)
+        _, _, body = do_get(with_param(url, p, TRAVERSAL))
         if looks_like_passwd(body):
             results.append(VulnResult("path-traversal", p, expose.HIGH,
                                       "/etc/passwd contents returned"))
@@ -139,12 +168,13 @@ def scan(url: str, *, timeout: int = 8,
     for p in redir:
         if on_progress:
             on_progress(f"open-redirect check on '{p}' …")
-        _, headers, _ = _get(with_param(url, p, f"https://{REDIRECT_MARKER}/"),
-                             timeout, follow=False)
+        _, headers, _ = do_get(with_param(url, p, f"https://{REDIRECT_MARKER}/"),
+                               follow=False)
         if redirect_hit(headers.get("location")):
             results.append(VulnResult("open-redirect", p, expose.MEDIUM,
                                       f"redirects to {headers.get('location')}"))
-    return results
+    report.results = results
+    return report
 
 
 def to_findings(results: list[VulnResult]) -> list:
@@ -158,25 +188,41 @@ def to_findings(results: list[VulnResult]) -> list:
     return out
 
 
-def to_markdown(url: str, results: list[VulnResult]) -> str:
-    out = [f"# Web-vuln probes — {url}", "", f"- **Potential issues:** {len(results)}", "",
-           "*Detection only — verify each before reporting.*", ""]
-    if not results:
+def to_markdown(report: WebScanReport) -> str:
+    out = [f"# Web-vuln probes — {report.url}", ""]
+    if report.all_failed:
+        out += [f"**Test failed to run — every request failed to connect "
+                f"({report.failed}/{report.attempted}).** No result; the host may be "
+                f"unreachable.", ""]
+        return "\n".join(out)
+    out += [f"- **Potential issues:** {len(report.results)}",
+            f"- **Requests that failed to connect:** {report.failed}/{report.attempted}", "",
+            "*Detection only — verify each before reporting.*", ""]
+    if not report.results:
         out.append("Nothing detected by the probes run.")
         return "\n".join(out)
     out += ["| Severity | Kind | Parameter | Evidence |", "|---|---|---|---|"]
-    for r in results:
+    for r in report.results:
         out.append(f"| {r.severity} | {r.kind} | {r.param} | {r.evidence} |")
     return "\n".join(out)
 
 
-def print_results(url: str, results: list[VulnResult], console) -> None:
-    if not results:
-        console.print(f"[muted]No reflected-XSS / SQLi / traversal / open-redirect "
-                      f"detected on {url}.[/muted] [muted](detection only)[/muted]")
+def print_results(report: WebScanReport, console) -> None:
+    if report.all_failed:
+        console.print(f"[err]Test failed to run — every request to {report.url} "
+                      f"failed to connect ({report.failed}/{report.attempted}). "
+                      f"No result.[/err]")
         return
-    console.print(f"[accent]{len(results)} potential issue(s) on {url}:[/accent]")
+    tail = (f"  [muted]({report.failed}/{report.attempted} requests failed to "
+            f"connect)[/muted]" if report.failed else "")
+    if not report.results:
+        console.print(f"[muted]No reflected-XSS / SQLi / traversal / open-redirect "
+                      f"detected on {report.url}.[/muted] "
+                      f"[muted](detection only)[/muted]" + tail)
+        return
+    console.print(f"[accent]{len(report.results)} potential issue(s) on "
+                  f"{report.url}:[/accent]" + tail)
     sev_color = {"high": "err", "medium": "warn"}
-    for r in results:
+    for r in report.results:
         c = sev_color.get(r.severity, "muted")
         console.print(f"  [{c}]{r.kind.upper()}[/{c}]  param '{r.param}' — {r.evidence}")

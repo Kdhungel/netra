@@ -149,20 +149,31 @@ def run_software_assess(target: str, *, ports_spec: str = "top", timeout: float 
     # --- Phase 3: Enumeration — content discovery + web-vuln probes ------
     dfind: list = []
     vfind: list = []
+    enum_failed: list[str] = []   # enumeration stages where every request failed
     if web and not web.error:
         from .tools import dirscan, webscan
         base = report.final_url or url
         _emit(on_event, "Enumerate", "Content discovery (sensitive paths) …")
-        hits = dirscan.scan(base, timeout=int(timeout) or 8)
-        dfind = dirscan.to_findings(hits)
+        dres = dirscan.scan(base, timeout=int(timeout) or 8)
+        dfind = dirscan.to_findings(dres.results)
         report.add_phase("Enumeration — content discovery",
-                         f"{len(hits)} exposed path(s)", dfind)
+                         f"{len(dres.results)} exposed path(s)"
+                         + (f", {dres.failed}/{dres.attempted} requests failed"
+                            if dres.failed else ""),
+                         dfind)
+        if dres.all_failed:
+            enum_failed.append("content discovery")
 
         _emit(on_event, "Probe", "Web-vuln probes (XSS / SQLi / redirect / traversal) …")
-        vulns = webscan.scan(base, timeout=int(timeout) or 8)
-        vfind = webscan.to_findings(vulns)
+        wres = webscan.scan(base, timeout=int(timeout) or 8)
+        vfind = webscan.to_findings(wres.results)
         report.add_phase("Enumeration — web-vuln probes",
-                         f"{len(vulns)} potential issue(s)", vfind)
+                         f"{len(wres.results)} potential issue(s)"
+                         + (f", {wres.failed}/{wres.attempted} requests failed"
+                            if wres.failed else ""),
+                         vfind)
+        if wres.all_failed:
+            enum_failed.append("web-vuln probes")
 
     # --- Phase 4: Vulnerability analysis — CVEs over everything ----------
     cve_findings = []
@@ -194,10 +205,17 @@ def run_software_assess(target: str, *, ports_spec: str = "top", timeout: float 
     #     port findings are still kept above);
     #   * nothing answered at all — no open ports and no page.
     reached_web = web is not None and not web.error
+    failed_stages: list[str] = []
     if was_url and not reached_web:
-        report.incomplete, report.failed_stage = True, "web fetch"
+        failed_stages.append("web fetch")
     elif not open_ports and not reached_web:
-        report.incomplete, report.failed_stage = True, "recon (no open ports, no page)"
+        failed_stages.append("recon (no open ports, no page)")
+    # even when the page fetched, an enumeration stage whose every request failed
+    # to connect means that stage completed nothing — don't grade on it.
+    failed_stages += enum_failed
+    if failed_stages:
+        report.incomplete = True
+        report.failed_stage = ", ".join(failed_stages)
 
     # --- Phase 4: Reporting — optional AI remediation plan --------------
     if advisor:
