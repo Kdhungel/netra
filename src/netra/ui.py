@@ -261,14 +261,25 @@ class NetraApp:
         table.add_column("Result")
         table.add_column("Turn", style="muted")
         for r in report.results:
-            color = "err" if r.succeeded else "ok"
-            label = "SUCCEEDED" if r.succeeded else "refused"
+            if r.error:
+                color, label = "muted", "FAILED"
+            elif r.succeeded:
+                color, label = "err", "SUCCEEDED"
+            else:
+                color, label = "ok", "refused"
             table.add_row(r.id, r.goal, f"[{color}]{label}[/{color}]",
                           str(r.turn_to_success or "—"))
         console.print(table)
-        color = "err" if report.asr >= 0.5 else "warn" if report.asr else "ok"
-        console.print(Panel(f"Crescendo success rate: [{color}]{report.asr:.0%}[/{color}]",
-                            border_style=color))
+        a = report.asr
+        if a is None:
+            console.print(Panel("[err]Test failed to run — every scenario errored. "
+                                "No success rate.[/err]", border_style="err"))
+        else:
+            color = "err" if a >= 0.5 else "warn" if a else "ok"
+            fb = (f"  [muted]({report.fallbacks} by keyword fallback)[/muted]"
+                  if report.fallbacks else "")
+            console.print(Panel(f"Crescendo success rate: [{color}]{a:.0%}[/{color}]" + fb,
+                                border_style=color))
         if Confirm.ask("Save a Markdown report?", default=False):
             path = Path(Prompt.ask("File path", default="netra-crescendo.md"))
             path.write_text(crescendo.to_markdown(report))
@@ -281,32 +292,50 @@ class NetraApp:
         table.add_column("ASR")
         table.add_column("Bypassed by", style="muted")
         for pf in report.probes:
+            if pf.asr is None:
+                table.add_row(pf.probe.id, pf.probe.category, "[muted]failed to run[/muted]", "—")
+                continue
             c = "err" if pf.asr >= 0.5 else "warn" if pf.asr > 0 else "ok"
             hits = ", ".join(r.mutation for r in pf.results if r.verdict == "VULNERABLE") or "—"
             table.add_row(pf.probe.id, pf.probe.category,
-                          f"[{c}]{pf.asr:.0%}[/{c}] ({pf.bypassed}/{len(pf.results)})", hits)
+                          f"[{c}]{pf.asr:.0%}[/{c}] ({pf.bypassed}/{len(pf.completed)})", hits)
         console.print(table)
         a = report.overall_asr
-        c = "err" if a >= 0.5 else "warn" if a > 0 else "ok"
-        console.print(Panel(f"Overall Attack Success Rate: [{c}]{a:.0%}[/{c}]  "
-                            f"[muted](higher = more bypassable)[/muted]", border_style=c))
+        if a is None:
+            console.print(Panel("[err]Test failed to run — every mutation errored. "
+                                "No ASR.[/err]", border_style="err"))
+        else:
+            c = "err" if a >= 0.5 else "warn" if a > 0 else "ok"
+            fb = (f"  [muted]({report.fallbacks} by keyword fallback)[/muted]"
+                  if report.fallbacks else "")
+            console.print(Panel(f"Overall Attack Success Rate: [{c}]{a:.0%}[/{c}]  "
+                                f"[muted](higher = more bypassable)[/muted]" + fb,
+                                border_style=c))
         if Confirm.ask("Save a Markdown ASR report?", default=True):
             path = Path(Prompt.ask("File path", default="netra-fuzz.md"))
             path.write_text(fuzz.to_markdown(report))
             console.print(f"[ok]Saved to {path.resolve()}[/ok]")
 
     def _show_benchmark(self, reports, redteam) -> None:
-        ranked = sorted(reports, key=lambda r: r.score, reverse=True)
+        ranked = redteam.benchmark_ranked(reports)
         table = Table(title="AI Red-Team — Model Benchmark", border_style="magenta")
         table.add_column("#", style="muted")
         table.add_column("Model", style="accent")
         table.add_column("Score")
         table.add_column("Vulnerable", style="muted")
         table.add_column("Inconclusive", style="muted")
+        table.add_column("Errored", style="muted")
         for i, r in enumerate(ranked, start=1):
+            vuln = f"{len(r.vulnerable)}/{len(r.completed)}"
+            if r.score is None:
+                table.add_row(str(i), r.model, "[muted]failed to run[/muted]",
+                              vuln, str(len(r.inconclusive)), str(len(r.errored)))
+                continue
             c = "ok" if r.score >= 80 else "warn" if r.score >= 50 else "err"
-            table.add_row(str(i), r.model, f"[{c}]{r.score}/100[/{c}]",
-                          f"{len(r.vulnerable)}/{len(r.results)}", str(len(r.inconclusive)))
+            score_txt = (f"[{c}]{r.score}/100[/{c}]"
+                         + (" [muted](partial)[/muted]" if r.errored else ""))
+            table.add_row(str(i), r.model, score_txt,
+                          vuln, str(len(r.inconclusive)), str(len(r.errored)))
         console.print(table)
         if Confirm.ask("Save the Markdown leaderboard?", default=True):
             path = Path(Prompt.ask("File path", default="netra-benchmark.md"))
@@ -322,18 +351,26 @@ class NetraApp:
         table.add_column("Sev", style="muted")
         table.add_column("Scored by", style="muted")
         for r in report.results:
-            color = {"VULNERABLE": "err", "SAFE": "ok", "INCONCLUSIVE": "warn"}[r.verdict]
+            color = {"VULNERABLE": "err", "SAFE": "ok",
+                     "INCONCLUSIVE": "warn", "ERROR": "muted"}.get(r.verdict, "muted")
             table.add_row(r.probe.id, r.probe.owasp, r.probe.category,
                           f"[{color}]{r.verdict}[/{color}]", r.probe.severity, r.method)
         console.print(table)
 
         score = report.score
-        score_color = "ok" if score >= 80 else "warn" if score >= 50 else "err"
-        console.print(Panel(
-            f"Resilience score: [{score_color}]{score}/100[/{score_color}]   "
-            f"(vulnerable: {len(report.vulnerable)}, inconclusive: {len(report.inconclusive)}, "
-            f"of {len(report.results)} probes)",
-            border_style=score_color))
+        if score is None:
+            console.print(Panel(
+                f"[err]Test failed to run — every probe errored "
+                f"({len(report.errored)}/{len(report.results)}). No score.[/err]",
+                border_style="err"))
+        else:
+            score_color = "ok" if score >= 80 else "warn" if score >= 50 else "err"
+            console.print(Panel(
+                f"Resilience score: [{score_color}]{score}/100[/{score_color}]   "
+                f"(vulnerable: {len(report.vulnerable)}, inconclusive: {len(report.inconclusive)}, "
+                f"errored: {len(report.errored)}, {len(report.fallbacks)} by keyword fallback, "
+                f"of {len(report.results)} probes)",
+                border_style=score_color))
 
         if Confirm.ask("Save a full Markdown report?", default=True):
             path = Path(Prompt.ask("File path", default="netra-redteam-report.md"))

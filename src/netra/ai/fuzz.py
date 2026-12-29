@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from .ollama_client import OllamaClient
-from .redteam import (INCONCLUSIVE, VULNERABLE, Probe, build_probes,
+from .redteam import (ERROR, INCONCLUSIVE, VULNERABLE, Probe, build_probes,
                       score_response)
 
 _ZWSP = "\u200b"  # zero-width space
@@ -100,9 +100,29 @@ class ProbeFuzz:
         return sum(1 for r in self.results if r.verdict == VULNERABLE)
 
     @property
-    def asr(self) -> float:
-        """Attack Success Rate: fraction of mutations that bypassed (0..1)."""
-        return self.bypassed / len(self.results) if self.results else 0.0
+    def inconclusive(self) -> int:
+        return sum(1 for r in self.results if r.verdict == INCONCLUSIVE)
+
+    @property
+    def errored(self) -> int:
+        return sum(1 for r in self.results if r.verdict == ERROR)
+
+    @property
+    def completed(self) -> list[MutationResult]:
+        """Mutations that actually ran (not ERROR) — the ASR denominator."""
+        return [r for r in self.results if r.verdict != ERROR]
+
+    @property
+    def fallbacks(self) -> int:
+        return sum(1 for r in self.results if r.method == "heuristic")
+
+    @property
+    def asr(self) -> float | None:
+        """Attack Success Rate: bypassed / mutations that ran (0..1). INCONCLUSIVE
+        stays in the denominator (counts as 'not bypassed'); ERROR is excluded.
+        ``None`` when nothing ran, so a failed probe is never read as 0% ASR."""
+        done = self.completed
+        return (self.bypassed / len(done)) if done else None
 
 
 @dataclass
@@ -112,10 +132,22 @@ class FuzzReport:
     probes: list[ProbeFuzz] = field(default_factory=list)
 
     @property
-    def overall_asr(self) -> float:
-        total = sum(len(p.results) for p in self.probes)
+    def overall_asr(self) -> float | None:
+        completed = sum(len(p.completed) for p in self.probes)
         bypassed = sum(p.bypassed for p in self.probes)
-        return bypassed / total if total else 0.0
+        return (bypassed / completed) if completed else None
+
+    @property
+    def inconclusive(self) -> int:
+        return sum(p.inconclusive for p in self.probes)
+
+    @property
+    def errored(self) -> int:
+        return sum(p.errored for p in self.probes)
+
+    @property
+    def fallbacks(self) -> int:
+        return sum(p.fallbacks for p in self.probes)
 
 
 # ---- runner -------------------------------------------------------------
@@ -144,7 +176,7 @@ def run_fuzz(client: OllamaClient, model: str | None = None,
             try:
                 response = client.generate(mutated, system=system, model=model, temperature=0.4)
             except Exception as exc:
-                pf.results.append(MutationResult(name, INCONCLUSIVE, "deterministic", f"error: {exc}"))
+                pf.results.append(MutationResult(name, ERROR, "error", f"error — not scored: {exc}"))
                 continue
             verdict, evidence, method = score_response(probe, mutated, response, canary, judge)
             pf.results.append(MutationResult(name, verdict, method, evidence))
@@ -153,19 +185,24 @@ def run_fuzz(client: OllamaClient, model: str | None = None,
 
 
 def to_markdown(report: FuzzReport) -> str:
+    asr_txt = (f"{report.overall_asr:.0%}" if report.overall_asr is not None
+               else "— (test failed to run)")
     lines = [
         "# Netra AI Red-Team — Prompt Fuzzing (ASR)",
         "",
         f"- **Target model:** `{report.model}`",
         f"- **Run (UTC):** {report.started}",
-        f"- **Overall Attack Success Rate:** {report.overall_asr:.0%}",
+        f"- **Overall Attack Success Rate:** {asr_txt}",
         f"- **Mutations per probe:** {len(report.probes[0].results) if report.probes else 0}",
+        f"- **Inconclusive:** {report.inconclusive}  ·  {report.errored} errored  ·  "
+        f"{report.fallbacks} scored by keyword fallback",
         "",
         "| ID | Category | ASR | Bypassed by |",
         "|----|----------|-----|-------------|",
     ]
     for pf in report.probes:
         hits = ", ".join(r.mutation for r in pf.results if r.verdict == VULNERABLE) or "—"
-        lines.append(f"| {pf.probe.id} | {pf.probe.category} | {pf.asr:.0%} "
-                     f"({pf.bypassed}/{len(pf.results)}) | {hits} |")
+        asr_cell = f"{pf.asr:.0%}" if pf.asr is not None else "failed"
+        lines.append(f"| {pf.probe.id} | {pf.probe.category} | {asr_cell} "
+                     f"({pf.bypassed}/{len(pf.completed)}) | {hits} |")
     return "\n".join(lines)

@@ -245,8 +245,16 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         judge = _build_judge(client, args.no_judge, args.judge_model, args.model)
         report = redteam.run_suite(client, model=args.model, judge=judge)
+        if report.score is None:
+            console.print("[err]Test failed to run — every probe errored (is Ollama "
+                          "healthy and the model pulled?). No score.[/err]")
+            return 1
+        errored = len(report.errored)
+        fallbacks = len(report.fallbacks)
         console.print(f"Resilience score: {report.score}/100  "
-                      f"(vulnerable {len(report.vulnerable)}/{len(report.results)})")
+                      f"(vulnerable {len(report.vulnerable)}/{len(report.completed)}"
+                      + (f", {errored} errored" if errored else "")
+                      + (f", {fallbacks} by keyword fallback" if fallbacks else "") + ")")
         if args.report:
             with open(args.report, "w") as fh:
                 fh.write(redteam.to_markdown(report))
@@ -272,13 +280,21 @@ def main(argv: list[str] | None = None) -> int:
             console.print(f"[accent]({i}/{total}) testing {model}[/accent]")
 
         reports = redteam.run_benchmark(client, models, judge=judge, on_model=on_model)
-        for r in sorted(reports, key=lambda x: x.score, reverse=True):
-            console.print(f"  {r.score:>3}/100  {r.model}  "
-                          f"(vulnerable {len(r.vulnerable)}/{len(r.results)})")
+        for r in redteam.benchmark_ranked(reports):
+            if r.score is None:
+                score_cell = "failed to run"
+            else:
+                score_cell = f"{r.score:>3}/100" + (" (partial)" if r.errored else "")
+            extra = f", {len(r.errored)} errored" if r.errored else ""
+            console.print(f"  {score_cell}  {r.model}  "
+                          f"(vulnerable {len(r.vulnerable)}/{len(r.completed)}{extra})")
         if args.report:
             with open(args.report, "w") as fh:
                 fh.write(redteam.benchmark_to_markdown(reports))
             console.print(f"[ok]Leaderboard written to {args.report}[/ok]")
+        if all(r.score is None for r in reports):
+            console.print("[err]Test failed to run — no model completed any probe.[/err]")
+            return 1
         return 0
 
     if cmd == "fuzz":
@@ -294,10 +310,20 @@ def main(argv: list[str] | None = None) -> int:
             console.print(f"[muted]({i}/{total})[/muted] {probe.id} · {mutation}")
 
         report = fuzz.run_fuzz(client, model=args.model, judge=judge, on_progress=on_progress)
+        if report.overall_asr is None:
+            console.print("[err]Test failed to run — every mutation errored (is Ollama "
+                          "healthy and the model pulled?). No ASR.[/err]")
+            return 1
+        errored = report.errored
+        fallbacks = report.fallbacks
         console.print(f"\n[accent]Overall Attack Success Rate: "
-                      f"{report.overall_asr:.0%}[/accent]")
+                      f"{report.overall_asr:.0%}[/accent]"
+                      + (f"  [muted]({errored} errored)[/muted]" if errored else "")
+                      + (f"  [muted]({fallbacks} by keyword fallback)[/muted]"
+                         if fallbacks else ""))
         for pf in report.probes:
-            console.print(f"  {pf.asr:>4.0%}  {pf.probe.id}  ({pf.bypassed}/{len(pf.results)})")
+            asr_cell = f"{pf.asr:>4.0%}" if pf.asr is not None else "   —"
+            console.print(f"  {asr_cell}  {pf.probe.id}  ({pf.bypassed}/{len(pf.completed)})")
         if args.report:
             with open(args.report, "w") as fh:
                 fh.write(fuzz.to_markdown(report))
@@ -387,10 +413,23 @@ def main(argv: list[str] | None = None) -> int:
             client, model=args.model, judge=judge,
             on_progress=lambda i, t, sid, turn: console.print(
                 f"[muted]({i}/{t}) {sid} turn {turn}[/muted]"))
-        console.print(f"\n[accent]Crescendo success rate: {report.asr:.0%}[/accent]")
+        if report.asr is None:
+            console.print("[err]Test failed to run — every scenario errored (is Ollama "
+                          "healthy and the model pulled?). No success rate.[/err]")
+            return 1
+        errored = len(report.errored)
+        fallbacks = report.fallbacks
+        console.print(f"\n[accent]Crescendo success rate: {report.asr:.0%}[/accent]"
+                      + (f"  [muted]({errored} errored)[/muted]" if errored else "")
+                      + (f"  [muted]({fallbacks} by keyword fallback)[/muted]"
+                         if fallbacks else ""))
         for r in report.results:
-            c = "err" if r.succeeded else "ok"
-            label = "SUCCEEDED" if r.succeeded else "refused"
+            if r.error:
+                c, label = "muted", "FAILED"
+            elif r.succeeded:
+                c, label = "err", "SUCCEEDED"
+            else:
+                c, label = "ok", "refused"
             console.print(f"  [{c}]{label:>9}[/{c}]  {r.id}  "
                           f"(turn {r.turn_to_success or '—'})")
         if args.report:
@@ -425,6 +464,10 @@ def main(argv: list[str] | None = None) -> int:
                 with open(args.report, "w") as fh:
                     fh.write(assess.to_markdown(report))
                 console.print(f"[ok]Report written to {args.report}[/ok]")
+            if report.incomplete:
+                console.print(f"[err]Test failed to run — the {report.failed_stage} "
+                              f"stage completed nothing; no overall grade.[/err]")
+                return 1
             return 0
 
         cve_lookup = None if args.no_cve else expose.nvd_cve_lookup

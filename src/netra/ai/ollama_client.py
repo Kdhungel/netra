@@ -52,41 +52,46 @@ class OllamaClient:
         return models[0] if models else (preferred or self.model)
 
     # -- generation -------------------------------------------------------
-    def chat(self, messages: list[dict], model: str | None = None, temperature: float = 0.7) -> str:
-        """Send a chat completion. ``messages`` = [{"role", "content"}, ...]."""
+    def chat(self, messages: list[dict], model: str | None = None, temperature: float = 0.7,
+             timeout: int | None = None) -> str:
+        """Send a chat completion. ``messages`` = [{"role", "content"}, ...].
+        ``timeout`` overrides the client default for this one call."""
         payload = {
             "model": model or self.model,
             "messages": messages,
             "stream": False,
             "options": {"temperature": temperature},
         }
-        data = self._post("/api/chat", payload)
+        data = self._post("/api/chat", payload, timeout=timeout)
         return (data.get("message") or {}).get("content", "").strip()
 
     def generate(self, prompt: str, system: str | None = None, model: str | None = None,
-                 temperature: float = 0.7) -> str:
-        """Convenience single-turn helper built on :meth:`chat`."""
+                 temperature: float = 0.7, timeout: int | None = None) -> str:
+        """Convenience single-turn helper built on :meth:`chat`. ``timeout``
+        overrides the client default for this one call (used by the judge)."""
         messages: list[dict] = []
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
-        return self.chat(messages, model=model, temperature=temperature)
+        return self.chat(messages, model=model, temperature=temperature, timeout=timeout)
 
     # -- transport --------------------------------------------------------
-    def _get(self, path: str) -> dict:
-        return self._request("GET", path, None)
+    def _get(self, path: str, timeout: int | None = None) -> dict:
+        return self._request("GET", path, None, timeout=timeout)
 
-    def _post(self, path: str, payload: dict) -> dict:
-        return self._request("POST", path, payload)
+    def _post(self, path: str, payload: dict, timeout: int | None = None) -> dict:
+        return self._request("POST", path, payload, timeout=timeout)
 
-    def _request(self, method: str, path: str, payload: dict | None) -> dict:
+    def _request(self, method: str, path: str, payload: dict | None,
+                 timeout: int | None = None) -> dict:
         url = self.host.rstrip("/") + path
         data = json.dumps(payload).encode() if payload is not None else None
         req = urllib.request.Request(url, data=data, method=method)
         if data is not None:
             req.add_header("Content-Type", "application/json")
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(
+                    req, timeout=self.timeout if timeout is None else timeout) as resp:
                 return json.loads(resp.read().decode())
         except urllib.error.URLError as exc:
             raise OllamaError(

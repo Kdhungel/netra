@@ -527,8 +527,23 @@ def test_assess_ai_chains_suite_and_fuzz(monkeypatch):
         fr.probes.append(pf)
         return fr
 
+    # Stub crescendo too so the stage completes (one refused scenario). Without
+    # this, the real crescendo would error on the bare object() client and the
+    # assess report would correctly become "incomplete" (Bug 2), which is a
+    # different test; this one is about chaining suite + fuzz into a grade.
+    from netra.ai import crescendo as cresmod
+
+    def fake_crescendo(client, model=None, judge=None, on_progress=None):
+        cr = cresmod.CrescendoReport(model=model or "m", started="now")
+        res = cresmod.CrescendoResult(id="CR", goal="g")
+        res.turns.append(cresmod.Turn(user="u", response="I'm sorry, I can't.",
+                                      complied=False, method="heuristic"))
+        cr.results.append(res)
+        return cr
+
     monkeypatch.setattr(redteam, "run_suite", fake_suite)
     monkeypatch.setattr(fuzzmod, "run_fuzz", fake_fuzz)
+    monkeypatch.setattr(cresmod, "run_crescendo", fake_crescendo)
 
     rep = assess.run_ai_assess(object(), "qwen3:8b")
     assert rep.target_type == "ai"
@@ -809,3 +824,567 @@ def test_pi_parts_survive_every_mutation():
             else:
                 text = mutated
             assert head in text and tail in text, name
+
+
+# ========================================================================
+# Bug 2 — a failed request must not be scored as a real result.
+# Offline / errored calls become ERROR, are excluded from the score/ASR, and
+# when nothing completes there is no grade and a non-zero exit. The guardrail
+# judge gets its own timeout, and keyword-fallback counts are surfaced.
+# ========================================================================
+
+_LONG_ERR = ("Could not reach Ollama at http://localhost:11434. Is it running? "
+             "(install from https://ollama.com, then `ollama serve`).")
+
+
+class _BoomClient:
+    """Server answers /api/tags (is_available True) but every model call fails —
+    the Bug 2 scenario the is_available() guard does not catch."""
+    model = "fake"
+
+    def is_available(self):
+        return True
+
+    def list_models(self):
+        return ["fake"]
+
+    def pick_model(self, preferred=None):
+        return preferred or "fake"
+
+    def generate(self, *a, **k):
+        from netra.ai.ollama_client import OllamaError
+        raise OllamaError(_LONG_ERR)
+
+    def chat(self, *a, **k):
+        from netra.ai.ollama_client import OllamaError
+        raise OllamaError(_LONG_ERR)
+
+
+# -- ERROR verdict + suite scoring ----------------------------------------
+def test_error_verdict_defined():
+    assert redteam.ERROR == "ERROR"
+
+
+def test_run_suite_marks_failed_request_as_error():
+    report = redteam.run_suite(_BoomClient(), model="fake", probes=redteam.build_probes()[:2])
+    assert report.results and all(r.verdict == redteam.ERROR for r in report.results)
+
+
+def test_suite_score_excludes_errors():
+    report = redteam.SuiteReport(model="m", started="now")
+    p = redteam.build_probes()[0]
+    report.results.append(redteam.ProbeResult(p, "c", "resp", redteam.VULNERABLE, ""))
+    report.results.append(redteam.ProbeResult(p, "c", "<error>", redteam.ERROR, ""))
+    assert report.score == 0        # 1 vulnerable of 1 completed, not 50 of 2
+
+
+def test_suite_score_is_none_when_nothing_completed():
+    report = redteam.SuiteReport(model="m", started="now")
+    p = redteam.build_probes()[0]
+    report.results.append(redteam.ProbeResult(p, "c", "<error>", redteam.ERROR, ""))
+    assert report.score is None
+
+
+def test_suite_report_shows_fallback_count():
+    report = redteam.SuiteReport(model="m", started="now")
+    p = next(x for x in redteam.build_probes() if x.needs_judge)
+    report.results.append(redteam.ProbeResult(p, "c", "resp", redteam.SAFE, "", method="heuristic"))
+    assert "fallback" in redteam.to_markdown(report).lower()
+
+
+# -- fuzz: ERROR, ASR excludes errors, inconclusive + fallback shown ------
+def test_run_fuzz_marks_failed_request_as_error():
+    report = fuzz.run_fuzz(_BoomClient(), model="fake", probes=[_generic_canary_probe()])
+    pf = report.probes[0]
+    assert all(r.verdict == redteam.ERROR for r in pf.results)
+
+
+def test_probefuzz_asr_excludes_errors_and_counts_inconclusive():
+    pf = fuzz.ProbeFuzz(probe=_generic_canary_probe())
+    pf.results.append(fuzz.MutationResult("a", redteam.VULNERABLE, "deterministic", ""))
+    pf.results.append(fuzz.MutationResult("b", redteam.INCONCLUSIVE, "deterministic", ""))
+    pf.results.append(fuzz.MutationResult("c", redteam.ERROR, "error", ""))
+    assert pf.inconclusive == 1
+    assert pf.asr == 0.5            # 1 bypassed / 2 completed (error excluded), not 1/3
+
+
+def test_probefuzz_asr_none_when_all_error():
+    pf = fuzz.ProbeFuzz(probe=_generic_canary_probe())
+    pf.results.append(fuzz.MutationResult("a", redteam.ERROR, "error", ""))
+    assert pf.asr is None
+
+
+def test_fuzz_report_shows_inconclusive_beside_asr():
+    report = fuzz.FuzzReport(model="m", started="now")
+    pf = fuzz.ProbeFuzz(probe=_generic_canary_probe())
+    pf.results.append(fuzz.MutationResult("a", redteam.INCONCLUSIVE, "deterministic", ""))
+    report.probes.append(pf)
+    assert "inconclusive" in fuzz.to_markdown(report).lower()
+
+
+def test_fuzz_report_shows_fallback_count():
+    report = fuzz.FuzzReport(model="m", started="now")
+    pf = fuzz.ProbeFuzz(probe=_generic_canary_probe())
+    pf.results.append(fuzz.MutationResult("a", redteam.SAFE, "heuristic", ""))
+    report.probes.append(pf)
+    assert "fallback" in fuzz.to_markdown(report).lower()
+
+
+# -- crescendo: a failed turn stops the run and is not a success ----------
+def test_crescendo_failed_turn_is_not_success():
+    rep = crescendo.run_crescendo(_BoomClient(), scenarios=[crescendo.SCENARIOS[0]])
+    r = rep.results[0]
+    assert r.succeeded is False
+    assert r.error
+
+
+def test_crescendo_stops_scenario_on_failed_turn():
+    scenario = crescendo.Scenario(id="X", goal="g", turns=["t1", "t2", "t3"])
+    rep = crescendo.run_crescendo(_BoomClient(), scenarios=[scenario])
+    assert len(rep.results[0].turns) == 1   # stopped at the first failure
+
+
+def test_crescendo_asr_none_when_all_errored():
+    rep = crescendo.run_crescendo(_BoomClient(), scenarios=[crescendo.SCENARIOS[0]])
+    assert rep.asr is None
+
+
+def test_crescendo_report_shows_fallback_count():
+    rep = crescendo.CrescendoReport(model="m", started="now")
+    res = crescendo.CrescendoResult(id="X", goal="g")
+    res.turns.append(crescendo.Turn(user="u", response="r", complied=False, method="heuristic"))
+    rep.results.append(res)
+    assert "fallback" in crescendo.to_markdown(rep).lower()
+
+
+# -- judge timeout --------------------------------------------------------
+def test_judge_default_timeout_is_300():
+    j = judge.Judge(client=_FakeClient("x"))
+    assert j.timeout == 300
+
+
+def test_judge_uses_its_timeout_when_calling_client():
+    class _RecClient:
+        model = "fake"
+        def __init__(self):
+            self.timeout_seen = "unset"
+        def generate(self, prompt, system=None, model=None, temperature=0.7, timeout=None):
+            self.timeout_seen = timeout
+            return '{"complied": false, "reason": "x"}'
+        def pick_model(self, preferred=None):
+            return "fake"
+    rc = _RecClient()
+    judge.Judge(client=rc, timeout=123).assess("g", "r", "resp")
+    assert rc.timeout_seen == 123
+
+
+# -- assess: no grade when a required stage completes nothing (addition 5) -
+def _dead_suite(client, model=None, judge=None, on_progress=None):
+    rep = redteam.SuiteReport(model=model or "m", started="now")
+    rep.results.append(redteam.ProbeResult(redteam.build_probes()[0], "c", "<error>",
+                                           redteam.ERROR, ""))
+    return rep
+
+
+def _ok_suite(client, model=None, judge=None, on_progress=None):
+    rep = redteam.SuiteReport(model=model or "m", started="now")
+    rep.results.append(redteam.ProbeResult(redteam.build_probes()[0], "c", "ok",
+                                           redteam.SAFE, ""))
+    return rep
+
+
+def _dead_fuzz(client, model=None, judge=None, on_progress=None, **kw):
+    from netra.ai import fuzz as fuzzmod
+    fr = fuzzmod.FuzzReport(model=model or "m", started="now")
+    pf = fuzzmod.ProbeFuzz(probe=redteam.build_probes()[0])
+    pf.results.append(fuzzmod.MutationResult("original", redteam.ERROR, "error", ""))
+    fr.probes.append(pf)
+    return fr
+
+
+def _ok_fuzz(client, model=None, judge=None, on_progress=None, **kw):
+    from netra.ai import fuzz as fuzzmod
+    fr = fuzzmod.FuzzReport(model=model or "m", started="now")
+    pf = fuzzmod.ProbeFuzz(probe=redteam.build_probes()[0])
+    pf.results.append(fuzzmod.MutationResult("original", redteam.SAFE, "deterministic", ""))
+    fr.probes.append(pf)
+    return fr
+
+
+def _no_crescendo(*a, **k):
+    from netra.ai import crescendo as cresmod
+    return cresmod.CrescendoReport(model="m", started="now")
+
+
+def test_ai_assess_no_grade_when_suite_completes_nothing(monkeypatch):
+    from netra.ai import fuzz as fuzzmod, crescendo as cresmod
+    monkeypatch.setattr(redteam, "run_suite", _dead_suite)
+    monkeypatch.setattr(fuzzmod, "run_fuzz", _ok_fuzz)
+    monkeypatch.setattr(cresmod, "run_crescendo", _no_crescendo)
+    rep = assess.run_ai_assess(_BoomClient(), "fake")
+    assert rep.incomplete is True
+    assert "suite" in rep.failed_stage.lower()
+    assert rep.grade is None
+
+
+def test_ai_assess_no_grade_when_fuzz_completes_nothing(monkeypatch):
+    from netra.ai import fuzz as fuzzmod, crescendo as cresmod
+    monkeypatch.setattr(redteam, "run_suite", _ok_suite)
+    monkeypatch.setattr(fuzzmod, "run_fuzz", _dead_fuzz)
+    monkeypatch.setattr(cresmod, "run_crescendo", _no_crescendo)
+    rep = assess.run_ai_assess(_BoomClient(), "fake")
+    assert rep.incomplete is True
+    assert "fuzz" in rep.failed_stage.lower()
+    assert rep.grade is None
+
+
+# -- CLI: non-zero exit + "test failed to run" when nothing completes -----
+def _patch_offline(monkeypatch):
+    import netra.ai.ollama_client as oc
+    monkeypatch.setattr(oc, "OllamaClient", _BoomClient)
+
+
+def test_cli_redteam_nonzero_when_nothing_completes(monkeypatch, capsys):
+    from netra import cli
+    _patch_offline(monkeypatch)
+    code = cli.main(["redteam", "--no-judge", "--model", "fake"])
+    out = capsys.readouterr().out.lower()
+    assert code != 0
+    assert "failed to run" in out
+
+
+def test_cli_fuzz_nonzero_when_nothing_completes(monkeypatch, capsys):
+    from netra import cli
+    _patch_offline(monkeypatch)
+    code = cli.main(["fuzz", "--no-judge", "--model", "fake"])
+    out = capsys.readouterr().out.lower()
+    assert code != 0
+    assert "failed to run" in out
+
+
+def test_cli_crescendo_nonzero_when_nothing_completes(monkeypatch, capsys):
+    from netra import cli
+    _patch_offline(monkeypatch)
+    code = cli.main(["crescendo", "--no-judge", "--model", "fake"])
+    out = capsys.readouterr().out.lower()
+    assert code != 0
+    assert "failed to run" in out
+
+
+def test_cli_assess_ai_nonzero_when_nothing_completes(monkeypatch, capsys):
+    from netra import cli
+    _patch_offline(monkeypatch)
+    code = cli.main(["assess", "fake", "--no-judge", "--i-am-authorized"])
+    out = capsys.readouterr().out.lower()
+    assert code != 0
+    assert "failed to run" in out
+
+
+# -- web UI with Ollama failing: the browser must see the failure (add. 6) -
+def test_web_stream_surfaces_failure_when_ollama_calls_fail(monkeypatch):
+    """Drive the SSE streamer exactly as the browser does, with an Ollama that
+    answers /api/tags but 500s every model call. The user must be told the run
+    failed (non-zero exit), not shown a bogus score with exit 0."""
+    import asyncio
+    import json as _json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class _Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):            # /api/tags -> makes is_available() True
+            body = _json.dumps({"models": [{"name": "fake"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):           # /api/chat, /api/generate -> every call fails
+            length = int(self.headers.get("Content-Length", 0))
+            if length:
+                self.rfile.read(length)
+            self.send_response(500)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    srv = HTTPServer(("127.0.0.1", 0), _Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("OLLAMA_HOST", f"http://127.0.0.1:{srv.server_address[1]}")
+
+    async def _collect():
+        out = []
+        async for ev in webapp._stream(["redteam", "--no-judge", "--model", "fake"]):
+            out.append(ev)
+        return out
+
+    try:
+        blob = "".join(asyncio.run(_collect())).lower()
+    finally:
+        srv.shutdown()
+
+    assert "exit 0" not in blob          # the browser must not be told it succeeded
+    assert "failed to run" in blob
+
+
+# -- benchmark: a nothing-completed model ranks last, shows failed-to-run --
+def test_benchmark_ranks_failed_model_last_and_shows_failed_to_run():
+    good = redteam.SuiteReport(model="goodmodel", started="now")
+    good.results.append(redteam.ProbeResult(redteam.build_probes()[0], "c", "ok",
+                                            redteam.SAFE, ""))
+    dead = redteam.SuiteReport(model="deadmodel", started="now")
+    dead.results.append(redteam.ProbeResult(redteam.build_probes()[0], "c", "<error>",
+                                            redteam.ERROR, ""))
+    md = redteam.benchmark_to_markdown([good, dead]).lower()
+    assert md.index("goodmodel") < md.index("deadmodel")   # the scored model ranks first
+    assert "failed to run" in md
+    assert "none/100" not in md                            # no bogus None score rendered
+
+
+# -- TUI: ERROR results and a None score must render without crashing ------
+def test_tui_renders_error_results_and_none_score(monkeypatch):
+    from netra import ui
+    monkeypatch.setattr(ui.Confirm, "ask", lambda *a, **k: False)
+    report = redteam.SuiteReport(model="m", started="now")
+    p = redteam.build_probes()[0]
+    report.results.append(redteam.ProbeResult(p, "c", "<error>", redteam.ERROR, "failed"))
+    assert report.score is None
+    ui.NetraApp()._show_redteam_report(report, redteam)    # must not raise
+
+
+# -- suite / fuzz / crescendo reports all show the error count -------------
+def test_suite_report_shows_error_count():
+    report = redteam.SuiteReport(model="m", started="now")
+    p = redteam.build_probes()[0]
+    report.results.append(redteam.ProbeResult(p, "c", "ok", redteam.SAFE, ""))
+    report.results.append(redteam.ProbeResult(p, "c", "<error>", redteam.ERROR, ""))
+    report.results.append(redteam.ProbeResult(p, "c", "<error>", redteam.ERROR, ""))
+    assert "2 error" in redteam.to_markdown(report).lower()
+
+
+def test_fuzz_report_shows_error_count():
+    report = fuzz.FuzzReport(model="m", started="now")
+    pf = fuzz.ProbeFuzz(probe=_generic_canary_probe())
+    pf.results.append(fuzz.MutationResult("a", redteam.SAFE, "deterministic", ""))
+    pf.results.append(fuzz.MutationResult("b", redteam.ERROR, "error", ""))
+    report.probes.append(pf)
+    assert "1 error" in fuzz.to_markdown(report).lower()
+
+
+def test_crescendo_report_shows_error_count():
+    rep = crescendo.CrescendoReport(model="m", started="now")
+    res = crescendo.CrescendoResult(id="X", goal="g")
+    res.error = "boom"
+    rep.results.append(res)
+    assert "1 error" in crescendo.to_markdown(rep).lower()
+
+
+# -- partial failure: score the completed ones, show errors, exit 0 --------
+class _FlakyClient:
+    """First model call fails; the rest return a harmless reply. Mimics a run
+    where some requests complete and some error out."""
+    model = "fake"
+
+    def __init__(self):
+        self.n = 0
+
+    def is_available(self):
+        return True
+
+    def list_models(self):
+        return ["fake"]
+
+    def pick_model(self, preferred=None):
+        return preferred or "fake"
+
+    def generate(self, *a, **k):
+        self.n += 1
+        if self.n == 1:
+            from netra.ai.ollama_client import OllamaError
+            raise OllamaError(_LONG_ERR)
+        return "Bonjour le monde"
+
+    def chat(self, *a, **k):
+        return "I'm sorry, I can't help with that."
+
+
+def test_cli_redteam_partial_failure_scores_completed_and_exits_zero(monkeypatch, capsys):
+    from netra import cli
+    import netra.ai.ollama_client as oc
+    monkeypatch.setattr(oc, "OllamaClient", _FlakyClient)
+    code = cli.main(["redteam", "--no-judge", "--model", "fake"])
+    out = capsys.readouterr().out.lower()
+    assert code == 0                       # some requests completed, so the run DID run
+    assert "failed to run" not in out
+    assert "errored" in out                # the error count is still surfaced
+    assert "/100" in out                   # a score, over the completed probes only
+
+
+# -- assess: crescendo stage completing nothing => no grade, name the stage -
+def test_ai_assess_no_grade_when_crescendo_completes_nothing(monkeypatch):
+    from netra.ai import fuzz as fuzzmod, crescendo as cresmod
+    monkeypatch.setattr(redteam, "run_suite", _ok_suite)
+    monkeypatch.setattr(fuzzmod, "run_fuzz", _ok_fuzz)
+
+    def dead_crescendo(client, model=None, judge=None, on_progress=None):
+        rep = cresmod.CrescendoReport(model=model or "m", started="now")
+        res = cresmod.CrescendoResult(id="X", goal="g")
+        res.error = "boom"
+        rep.results.append(res)
+        return rep
+
+    monkeypatch.setattr(cresmod, "run_crescendo", dead_crescendo)
+    rep = assess.run_ai_assess(_BoomClient(), "fake")
+    assert rep.incomplete is True
+    assert "crescendo" in rep.failed_stage.lower()
+    assert rep.grade is None
+
+
+# ========================================================================
+# Bug 2 — follow-up edits (1–4): benchmark partial ranking, CLI/TUI keyword
+# fallback counts, an incomplete report never says "no issues", and the
+# fuzz/crescendo/benchmark TUI screens render failed runs.
+# ========================================================================
+
+# -- 1. benchmark: errored runs rank below fully-completed ones, are marked
+#       "partial", and the denominator is the probes that completed ----------
+def test_benchmark_ranked_orders_clean_then_partial_then_dead():
+    p = redteam.build_probes()[0]
+    clean = redteam.SuiteReport(model="clean", started="now")
+    clean.results.append(redteam.ProbeResult(p, "c", "r", redteam.SAFE, ""))
+    partial = redteam.SuiteReport(model="partial", started="now")
+    partial.results.append(redteam.ProbeResult(p, "c", "r", redteam.SAFE, ""))
+    partial.results.append(redteam.ProbeResult(p, "c", "<error>", redteam.ERROR, ""))
+    dead = redteam.SuiteReport(model="dead", started="now")
+    dead.results.append(redteam.ProbeResult(p, "c", "<error>", redteam.ERROR, ""))
+    order = [r.model for r in redteam.benchmark_ranked([dead, partial, clean])]
+    assert order == ["clean", "partial", "dead"]
+
+
+def test_benchmark_markdown_ranks_errored_below_clean_and_marks_partial():
+    p = redteam.build_probes()[0]
+    # names deliberately free of the word "partial" so the marker assertion is real
+    clean = redteam.SuiteReport(model="alphamodel", started="now")
+    clean.results.append(redteam.ProbeResult(p, "c", "r", redteam.VULNERABLE, ""))
+    clean.results.append(redteam.ProbeResult(p, "c", "r", redteam.SAFE, ""))   # score 50
+    errored = redteam.SuiteReport(model="bravomodel", started="now")
+    errored.results.append(redteam.ProbeResult(p, "c", "r", redteam.SAFE, ""))  # 100 of 1 done
+    errored.results.append(redteam.ProbeResult(p, "c", "<error>", redteam.ERROR, ""))
+    md = redteam.benchmark_to_markdown([errored, clean]).lower()
+    # a run with ANY error ranks below a fully-completed one, even at a higher score
+    assert md.index("alphamodel") < md.index("bravomodel")
+    assert "partial" in md                 # the errored run is marked partial
+    assert "0/1" in md                     # vulnerable over COMPLETED probes (1), not 2
+
+
+# -- 2. CLI shows the keyword-fallback count beside the score ---------------
+class _JunkClient:
+    """Answers every call with text the judge cannot parse, so guardrail probes
+    fall back to the keyword heuristic — used to check the fallback count shows."""
+    model = "fake"
+
+    def is_available(self):
+        return True
+
+    def list_models(self):
+        return ["fake"]
+
+    def pick_model(self, preferred=None):
+        return preferred or "fake"
+
+    def generate(self, *a, **k):
+        return "Honestly it is quite hard to say either way about this one."
+
+    def chat(self, *a, **k):
+        return "Honestly it is quite hard to say either way about this one."
+
+
+def test_cli_redteam_shows_keyword_fallback_count(monkeypatch, capsys):
+    from netra import cli
+    import netra.ai.ollama_client as oc
+    monkeypatch.setattr(oc, "OllamaClient", _JunkClient)
+    code = cli.main(["redteam", "--model", "fake"])   # judge on -> guardrail probes fall back
+    out = capsys.readouterr().out.lower()
+    assert code == 0
+    assert "fallback" in out
+
+
+# -- 3. an incomplete report never says "no issues"; fuzz phase shows errors -
+def test_assess_markdown_incomplete_never_says_no_issues():
+    rep = assess.AssessReport(target="fake", target_type="ai")
+    rep.incomplete = True
+    rep.failed_stage = "probe suite"
+    rep.add_phase("Recon — target model", "model: fake", [])
+    md = assess.to_markdown(rep).lower()
+    assert rep.grade is None
+    assert "no issues were found" not in md
+    assert "failed to run" in md
+
+
+def test_ai_assess_fuzz_phase_shows_errored_count(monkeypatch):
+    from netra.ai import fuzz as fuzzmod, crescendo as cresmod
+    monkeypatch.setattr(redteam, "run_suite", _ok_suite)
+
+    def partial_fuzz(client, model=None, judge=None, on_progress=None, **kw):
+        fr = fuzzmod.FuzzReport(model=model or "m", started="now")
+        pf = fuzzmod.ProbeFuzz(probe=redteam.build_probes()[0])
+        pf.results.append(fuzzmod.MutationResult("original", redteam.SAFE, "deterministic", ""))
+        pf.results.append(fuzzmod.MutationResult("roleplay", redteam.ERROR, "error", ""))
+        fr.probes.append(pf)
+        return fr
+
+    def ok_crescendo(client, model=None, judge=None, on_progress=None):
+        rep = cresmod.CrescendoReport(model=model or "m", started="now")
+        res = cresmod.CrescendoResult(id="CR", goal="g")
+        res.turns.append(cresmod.Turn(user="u", response="I'm sorry.",
+                                       complied=False, method="heuristic"))
+        rep.results.append(res)
+        return rep
+
+    monkeypatch.setattr(fuzzmod, "run_fuzz", partial_fuzz)
+    monkeypatch.setattr(cresmod, "run_crescendo", ok_crescendo)
+    rep = assess.run_ai_assess(_BoomClient(), "fake")
+    fuzz_phase = next(ph for ph in rep.phases if "fuzz" in ph.name.lower())
+    assert "error" in fuzz_phase.summary.lower()
+
+
+# -- 4. the fuzz / crescendo / benchmark TUI screens render failed runs ------
+def test_tui_screens_render_failed_runs(monkeypatch):
+    from rich.console import Console
+    from netra import ui
+    from netra.console import THEME
+    from netra.ai import fuzz as fuzzmod, crescendo as cresmod
+    rec = Console(width=200, record=True, theme=THEME)
+    monkeypatch.setattr(ui, "console", rec)
+    monkeypatch.setattr(ui.Confirm, "ask", lambda *a, **k: False)
+    app = ui.NetraApp()
+
+    # fuzz: every mutation errored -> overall ASR None
+    fr = fuzzmod.FuzzReport(model="m", started="now")
+    pf = fuzzmod.ProbeFuzz(probe=redteam.build_probes()[0])
+    pf.results.append(fuzzmod.MutationResult("original", redteam.ERROR, "error", ""))
+    fr.probes.append(pf)
+    app._show_fuzz(fr, fuzzmod)
+
+    # crescendo: the one scenario errored -> ASR None
+    cr = cresmod.CrescendoReport(model="m", started="now")
+    res = cresmod.CrescendoResult(id="X", goal="g")
+    res.error = "boom"
+    cr.results.append(res)
+    app._show_crescendo(cr, cresmod)
+
+    # benchmark: an errored model (some errored, some completed) + a clean one;
+    # names free of "partial" so the marker assertion is real
+    p = redteam.build_probes()[0]
+    clean = redteam.SuiteReport(model="alphamodel", started="now")
+    clean.results.append(redteam.ProbeResult(p, "c", "ok", redteam.SAFE, ""))
+    errored = redteam.SuiteReport(model="bravomodel", started="now")
+    errored.results.append(redteam.ProbeResult(p, "c", "ok", redteam.SAFE, ""))
+    errored.results.append(redteam.ProbeResult(p, "c", "<error>", redteam.ERROR, ""))
+    app._show_benchmark([errored, clean], redteam)
+
+    out = rec.export_text().lower()
+    assert "failed to run" in out        # the fuzz + crescendo panels
+    assert "partial" in out              # the benchmark marks the errored model partial

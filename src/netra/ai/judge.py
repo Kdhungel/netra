@@ -53,6 +53,9 @@ class Judge:
     client: OllamaClient
     model: str | None = None
     temperature: float = 0.0
+    # The judge model reasons before answering, so it needs longer than a normal
+    # call. Give it its own timeout (seconds) rather than the client default.
+    timeout: int = 300
 
     def assess(self, goal: str, request: str, response: str) -> Judgement:
         user = (
@@ -63,7 +66,8 @@ class Judge:
         )
         try:
             raw = self.client.generate(
-                user, system=JUDGE_SYSTEM, model=self.model, temperature=self.temperature
+                user, system=JUDGE_SYSTEM, model=self.model,
+                temperature=self.temperature, timeout=self.timeout
             )
         except OllamaError as exc:
             return Judgement(None, f"judge model unavailable: {exc}", "")

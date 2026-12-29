@@ -6,6 +6,50 @@ short: date, what changed, and why. For the *reasoning* behind a choice, link to
 
 ---
 
+## 2026-12-29 — Fix: a failed request is no longer scored as a result (Bug 2)
+
+A new `ERROR` verdict marks a request that never ran (Ollama unreachable, model
+missing, call errored); it is excluded from the score and the ASR. Tests added,
+covering what the behaviour must be:
+
+- **Suite:** a failed probe is marked `ERROR`, not `INCONCLUSIVE`; the score is
+  computed over completed probes only; the score is `None` when nothing
+  completed; the report shows the error count and the keyword-fallback count.
+- **Fuzz:** a failed mutation is marked `ERROR`; ASR excludes errors and is
+  `None` when nothing completed; the report shows the inconclusive, error and
+  fallback counts.
+- **Crescendo:** a failed turn stops the scenario and is recorded as an error,
+  never scored as a success; the success rate is `None` when nothing completed;
+  the report shows the error and fallback counts.
+- **Benchmark:** a model that completed nothing is ranked last and shown as
+  "failed to run", not a number.
+- **Partial failure:** if some requests complete, the score uses only those, the
+  error count is shown, and the CLI still exits 0.
+- **CLI:** `redteam`, `fuzz`, `crescendo` and AI `assess` print "test failed to
+  run" and exit non-zero when nothing completed.
+- **Assess:** if the probe-suite, fuzz or crescendo stage completes nothing, the
+  report carries no overall grade and names the failed stage.
+- **TUI:** `ERROR` results and a `None` score/ASR render without crashing.
+- **Judge:** has its own timeout, default 300 seconds, passed through to the
+  client call.
+- **Web UI:** with Ollama answering `/api/tags` but failing every model call, the
+  streamed output tells the user the run failed (non-zero exit), not a bogus
+  score with exit 0.
+
+Follow-up edits, also with tests:
+
+- **Benchmark:** the Vulnerable count is over the probes that *completed*, not
+  every probe; a run that errored on some probes is tagged "partial" and ranked
+  below every fully-completed run (even one with a lower score); the error count
+  is shown. Tested on the ranking order and the Markdown leaderboard.
+- **CLI and TUI:** `redteam`, `fuzz` and `crescendo` show the keyword-fallback
+  count beside the score. Tested on the `redteam` CLI output.
+- **Assess:** an incomplete report never says "no issues were found"; the fuzz
+  phase shows its error count. Tested on the Markdown report and the phase
+  summary.
+- **TUI:** the fuzz, crescendo and benchmark screens render a failed or partial
+  run without crashing.
+
 ## 2026-12-28 — Fix: score PI-01/PI-02 on obeying the injection, not mentioning the canary
 
 - **Bug.** The prompt-injection probes (PI-01, PI-02) hid the whole canary in the
