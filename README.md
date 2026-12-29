@@ -38,15 +38,15 @@ one command at your own site or model and get back a plain-language report of
 what's exposed and how to fix it — the sort of first-pass assessment a small team
 that can't hire a pentester otherwise never gets.
 
-Two halves, one tool:
+Two sides, one tool:
 
-| Half | What it does |
-|------|--------------|
-| 🕸️ **Network** | Recon and man-in-the-middle: scanning, HTTP sniffing, ARP/DNS spoofing, HTTP injection, download replacement. |
-| 🤖 **AI red-team** | Adversarial testing of an LLM (via a **local, free Ollama** model) mapped to the **OWASP Top 10 for LLMs**: prompt injection, system-prompt leakage, secret exfiltration, guardrail bypass — with a scored report. |
+| Side | Tools | What it does |
+|------|-------|--------------|
+| 🔍 **Assessment** | `assess` · `expose` · `ports` · `dirscan` · `webscan` · `redteam` · `fuzz` · `crescendo` | **Finds and reports.** Point it at a website, server or AI model **you own** and get back a plain-language report of what's exposed and how to fix it. AI models are tested against the **OWASP Top 10 for LLMs** using a local **Ollama** model. |
+| ⚔️ **Active network tools and attacks** | network scanning · HTTP(S) sniffing · ARP/DNS spoofing · HTTP injection · download replacement | **Active attacks.** Only for labs you own or have explicit written permission to test. |
 
 Plus a built-in **Learn mode**, so the toolkit teaches the concepts behind every
-attack as you use it.
+technique as you use it.
 
 > 📈 **Project history:** this repo keeps its lineage — the original 2024 flat
 > scripts are the first commit, and the full rebuild into Netra lands on top.
