@@ -325,6 +325,6 @@ pip install -e ".[dev]" && pytest
 
 ## Credits & disclaimer
 
-Created by **Kritish Dhungel**. Built for education and authorized testing only.
+Created by **Kritish Dhungel** and Ijan Suwal. Built for education and authorized testing only.
 The author takes no responsibility for misuse. Licensed under the
 [MIT License](LICENSE).
