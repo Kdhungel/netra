@@ -681,7 +681,8 @@ def test_assess_split_target_variants():
 
 
 def test_assess_software_handles_unreachable_target(monkeypatch):
-    # no open ports, and the web fetch fails -> still a valid report, no crash
+    # no open ports, and the web fetch fails -> the target was never reached, so
+    # the run is "incomplete" and carries NO grade (an A here was the bug).
     monkeypatch.setattr(assess.ports, "scan_host", lambda *a, **k: [])
 
     def boom(url, timeout=10):
@@ -690,7 +691,8 @@ def test_assess_software_handles_unreachable_target(monkeypatch):
 
     rep = assess.run_software_assess("http://down.test", timeout=1)
     assert rep.target_type == "software"
-    assert rep.grade == "A"                       # nothing found (not an error state)
+    assert rep.incomplete is True
+    assert rep.grade is None                      # never reached -> not graded
     assert any("could not fetch" in p.summary for p in rep.phases)
 
 
@@ -1388,3 +1390,75 @@ def test_tui_screens_render_failed_runs(monkeypatch):
     out = rec.export_text().lower()
     assert "failed to run" in out        # the fuzz + crescendo panels
     assert "partial" in out              # the benchmark marks the errored model partial
+
+
+# ========================================================================
+# Bug 3 — a target that was never reached must not be graded A.
+#   * no open ports and no page fetched -> no grade, "test failed to run".
+#   * an http(s) target whose page can't be fetched -> no grade even if some
+#     ports are open; the port findings are still listed.
+#   * Ollama offline + a non-URL target -> hint it might be a model name.
+# ========================================================================
+
+def test_assess_unreachable_host_has_no_grade(monkeypatch):
+    # a bare host that answers on no port and has no page -> never reached
+    monkeypatch.setattr(assess.ports, "scan_host", lambda *a, **k: [])
+    rep = assess.run_software_assess("10.0.0.9", timeout=1)
+    assert rep.target_type == "software"
+    assert rep.incomplete is True
+    assert rep.failed_stage
+    assert rep.grade is None
+
+
+def test_assess_url_with_open_ports_but_no_page_has_no_grade(monkeypatch):
+    # an http(s) target: a port answers, but the page cannot be fetched. The
+    # page is what we were asked to assess, so there is no grade — but the open
+    # port is still reported.
+    monkeypatch.setattr(assess.ports, "scan_host",
+                        lambda *a, **k: [ports.PortResult(3306, "open", "mysql", "", "", "")])
+
+    def boom(url, timeout=10):
+        raise OSError("unreachable")
+    monkeypatch.setattr(assess.expose, "fetch", boom)
+
+    rep = assess.run_software_assess("http://down.test", timeout=1)
+    assert rep.incomplete is True
+    assert rep.grade is None
+    assert any("mysql" in f.title.lower() for f in rep.findings)   # port finding still listed
+
+
+def test_assess_markdown_incomplete_software_names_the_target_not_ollama():
+    # the software "incomplete" message must be about reaching the target, not
+    # about pulling an Ollama model (that wording is for AI targets).
+    rep = assess.AssessReport(target="down.test", target_type="software")
+    rep.incomplete = True
+    rep.failed_stage = "web fetch"
+    md = assess.to_markdown(rep).lower()
+    assert "no issues were found" not in md
+    assert "failed to run" in md
+    assert "pulled" not in md                   # no Ollama-model wording for software
+
+
+def test_cli_assess_software_unreachable_suggests_model_name(monkeypatch, capsys):
+    from netra import cli
+    import netra.ai.ollama_client as oc
+
+    class _Offline:
+        def is_available(self):
+            return False
+
+        def list_models(self):
+            return []
+
+    monkeypatch.setattr(oc, "OllamaClient", _Offline)
+    monkeypatch.setattr(assess.ports, "scan_host", lambda *a, **k: [])
+
+    def boom(url, timeout=10):
+        raise OSError("unreachable")
+    monkeypatch.setattr(assess.expose, "fetch", boom)
+
+    code = cli.main(["assess", "qwen3:8b", "--i-am-authorized", "--no-cve"])
+    out = capsys.readouterr().out.lower()
+    assert code != 0
+    assert "failed to run" in out
+    assert "model name" in out and "ollama" in out   # hint: might be a model, Ollama is down

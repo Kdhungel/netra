@@ -490,6 +490,15 @@ def main(argv: list[str] | None = None) -> int:
             with open(args.report, "w") as fh:
                 fh.write(assess.to_markdown(report))
             console.print(f"[ok]Report written to {args.report}[/ok]")
+        if report.incomplete:
+            console.print(f"[err]Test failed to run — could not reach "
+                          f"{args.target}; no overall grade.[/err]")
+            is_url = args.target.strip().startswith(("http://", "https://"))
+            if not is_url and not oclient.is_available():
+                console.print(f"[muted]Note: '{args.target}' might be an Ollama model "
+                              f"name, but Ollama is not reachable, so it was not assessed "
+                              f"as a model either. Start Ollama to test it as a model.[/muted]")
+            return 1
         return 0
 
     return 0

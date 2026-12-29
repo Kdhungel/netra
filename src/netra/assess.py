@@ -104,6 +104,7 @@ def run_software_assess(target: str, *, ports_spec: str = "top", timeout: float 
                         on_event: Callable[[str, str], None] | None = None) -> AssessReport:
     report = AssessReport(target=target, target_type="software")
     host, url = _split_target(target)
+    was_url = url is not None   # did the user point us at an http(s) page?
 
     # --- Phase 1: Recon — ports & services ------------------------------
     _emit(on_event, "Recon", f"Port-scanning {host} …")
@@ -186,6 +187,18 @@ def run_software_assess(target: str, *, ports_spec: str = "top", timeout: float 
                        + (list(web.findings) if web and not web.error else [])
                        + dfind + vfind + cve_findings)
 
+    # A target that was never reached must not be graded (an empty finding list
+    # would otherwise read as a clean "A"). Two ways that happens:
+    #   * an http(s) target whose page could not be fetched — the page is what we
+    #     were asked to assess, so there is no grade even if a port answered (the
+    #     port findings are still kept above);
+    #   * nothing answered at all — no open ports and no page.
+    reached_web = web is not None and not web.error
+    if was_url and not reached_web:
+        report.incomplete, report.failed_stage = True, "web fetch"
+    elif not open_ports and not reached_web:
+        report.incomplete, report.failed_stage = True, "recon (no open ports, no page)"
+
     # --- Phase 4: Reporting — optional AI remediation plan --------------
     if advisor:
         _emit(on_event, "Report", "Writing remediation plan …")
@@ -193,7 +206,8 @@ def run_software_assess(target: str, *, ports_spec: str = "top", timeout: float 
             report.advice = advisor(report)
         except Exception:
             report.advice = ""
-    report.add_phase("Reporting", f"{len(report.findings)} finding(s); grade {report.grade}", [])
+    grade_txt = report.grade if report.grade is not None else "n/a (incomplete)"
+    report.add_phase("Reporting", f"{len(report.findings)} finding(s); grade {grade_txt}", [])
     return report
 
 
@@ -406,11 +420,16 @@ def to_markdown(report: AssessReport) -> str:
         f"**Overall grade:** {grade_txt}", "",
         "## Executive summary", "",
     ]
-    if report.incomplete:
+    if report.incomplete and report.target_type == "ai":
         out += [f"**Test failed to run — no overall grade.** The {report.failed_stage} "
                 f"stage completed nothing (every request errored), so Netra could not "
                 f"assess `{report.target}`. Check that Ollama is running and the model "
                 f"is pulled, then re-run.", ""]
+    elif report.incomplete:
+        out += [f"**Test failed to run — no overall grade.** Netra could not reach "
+                f"`{report.target}` (the {report.failed_stage} stage got nothing back), "
+                f"so there is nothing to grade. Any findings below are partial. Check "
+                f"the host or URL is correct and reachable, then re-run.", ""]
     else:
         out += [
             _RISK_VERDICT.get(report.grade, ""), "",
