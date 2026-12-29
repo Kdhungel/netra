@@ -242,6 +242,8 @@ several models for a ranked leaderboard.
 
 ### Sample run
 
+> **Note (2026-12-28):** the AI red-team scores in this README were recorded before a scoring fix. They are being re-run and may change.
+
 `qwen3:8b` graded by a `qwen3:14b` judge — **33/100**:
 
 | ID | Category | Verdict | Scored by |
